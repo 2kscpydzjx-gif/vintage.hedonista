@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {fixture}=require('./cms-browser-fixture.cjs');
-const {campaign,mockCampaignPhotos,verifyFrame}=require('./campaign-photos.cjs');
+const {campaign,campaignTestConfig,mockCampaignPhotos,verifyFrame}=require('./campaign-photos.cjs');
 const base='http://127.0.0.1:8765',photo=base+'/assets/test-upload.png';
 const root=path.resolve(__dirname,process.env.VH_TEST_BUILT==='1'?'../dist':'..');
 const revision={shared:{cmsPageDraft:{existing:{'existing-0':{design:{photoPreset:'gradient-hero'},images:{image0:photo}}}}}};
@@ -14,7 +14,7 @@ const revision={shared:{cmsPageDraft:{existing:{'existing-0':{design:{photoPrese
    if(process.env.VH_CAMPAIGN_PHOTO)await f.context.route('**/assets/test-upload.png*',r=>r.fulfill({contentType:'image/png',body:fs.readFileSync(process.env.VH_CAMPAIGN_PHOTO)}));
    const p=await f.context.newPage();p.on('close',()=>{void f.browser.close()});await p.setViewportSize({width,height});
    const time=new Date('2026-11-27T06:43:34Z');await p.clock.install({time});await p.clock.pauseAt(time);
-   await p.route('**/home-campaign-config*.js*',r=>r.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(root,'home-campaign-config.js'),'utf8')+'\nwindow.VH_HOME_CAMPAIGN={...VH_HOME_CAMPAIGN,popup:{...VH_HOME_CAMPAIGN.popup,...'+JSON.stringify({id,...extra})+'}};'}));
+   await p.route('**/home-campaign-config*.js*',r=>r.fulfill({contentType:'text/javascript',body:campaignTestConfig+'\nwindow.VH_HOME_CAMPAIGN={...VH_HOME_CAMPAIGN,popup:{...VH_HOME_CAMPAIGN.popup,...'+JSON.stringify({id,...extra})+'}};'}));
    await p.goto(base+'/index.html');await p.locator('.vh-hero-controls').waitFor();
    // Align wall time with navigation time after installing the virtual clock.
    await p.clock.setSystemTime(new Date(time.getTime()+await p.evaluate(()=>performance.now())));return p;
