@@ -187,6 +187,7 @@ jobs:
           node tests/capsule-orders.cjs
           node tests/home-presentation.cjs
           node tests/home-single-hero.cjs
+          node tests/home-single-hero-motion.cjs
           node tests/home-campaign.cjs
           node tests/home-campaign-typography.cjs
           node tests/home-campaign-autoplay.cjs
