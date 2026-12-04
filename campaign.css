@@ -15,9 +15,9 @@
   .vh-hero-background img{left:0!important;top:0!important;width:100%!important;height:100%!important;object-fit:contain!important;object-position:right center!important}
  }
  @media(max-width:760px){
-  .home-page>.hero.vh-hero-single{min-height:640px!important}
-  .home-page>.hero.vh-hero-single .hero-copy{min-height:640px!important;justify-content:flex-end!important;padding-top:260px!important;padding-bottom:30px!important}
-  .vh-hero-background::after{background:linear-gradient(180deg,rgba(9,7,5,.02) 0%,rgba(9,7,5,.08) 30%,rgba(9,7,5,.62) 54%,rgba(9,7,5,.94) 100%)}
+  .home-page>.hero.vh-hero-single{min-height:580px!important}
+  .home-page>.hero.vh-hero-single .hero-copy{min-height:580px!important;justify-content:flex-end!important;padding-top:220px!important;padding-bottom:48px!important}
+  .vh-hero-background::after{background:linear-gradient(180deg,rgba(9,7,5,.02) 0%,rgba(9,7,5,.08) 24%,rgba(9,7,5,.62) 44%,rgba(9,7,5,.94) 100%)}
  }
  @media(max-width:360px){
   .home-page>.hero.vh-hero-single .hero-live-buttons{display:grid!important;grid-template-columns:minmax(0,1fr)!important}

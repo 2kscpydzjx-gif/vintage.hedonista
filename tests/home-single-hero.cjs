@@ -24,10 +24,11 @@ const revision={shared:{cmsPageDraft:{existing:{'existing-0':{design:{photoPrese
   }
   assert.ok(await p.locator('#heroCatalogBtn').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'catalog label overflows at '+width);
   if(width>760){assert.ok(Math.abs(hero.width/hero.height-1916/821)<.01,'desktop photo is cropped/letterboxed');assert.equal(await image.evaluate(el=>getComputedStyle(el).objectFit),'contain')}
-  else {await verifyFrame(image,campaign.mobileImageFrame);const text=await p.locator('#heroEyebrow').boundingBox();assert.ok(text.y>=hero.y+250,'mobile copy covers the face')}
+  else {await verifyFrame(image,campaign.mobileImageFrame);const text=await p.locator('#heroEyebrow').boundingBox(),cta=await p.locator('#heroAboutBtn').boundingBox();assert.ok(text.y>=hero.y+200,'mobile copy covers the face');assert.ok(hero.y+hero.height-cta.y-cta.height>=32,'mobile CTA needs bottom breathing room');if(width>=390)assert.ok(hero.height<640,'mobile Hero is still as tall as the previous version')}
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'sideways overflow at '+width);
   fs.mkdirSync('test-results/single-hero',{recursive:true});if([390,768,1366].includes(width))await p.locator('.hero').screenshot({path:'test-results/single-hero/home-'+width+'.png'});
  }
+ for(const [width,height] of [[390,600],[430,640]]){await p.setViewportSize({width,height});await p.goto(base+'/index.html');await p.locator('.vh-hero-background').waitFor();const last=await p.locator('#heroAboutBtn').boundingBox();assert.ok(last.y+last.height<=height-2,'mobile browser viewport clips the CTA at '+width+'x'+height)}
  for(const width of [390,1366]){await p.setViewportSize({width,height:900});await p.locator('.vh-hero-background img').evaluate(el=>el.decode());await p.waitForTimeout(40);assert.equal(await p.locator('.vh-hero-background img').evaluate(el=>el.currentSrc),new URL(width<=760?campaign.mobileImage:campaign.image,base).href)}
  await p.evaluate(()=>{document.querySelector('.hero').classList.remove('vh-hero-single');document.querySelector('.vh-hero-background').remove();VHHomeCampaign.refresh()});assert.equal(await p.locator('.hero.vh-hero-single>.vh-hero-background').count(),1);
  await p.clock.install();await p.clock.runFor(21000);assert.equal(await p.locator('.vh-hero-controls,.vh-hero-promo,.vh-campaign-popup,.vh-campaign-countdown').count(),0,'promotion reappeared after delay');
