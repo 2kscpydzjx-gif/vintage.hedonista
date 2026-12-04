@@ -1,8 +1,8 @@
-/* Turn enabled off after the promotion to restore the single-slide homepage.
-   image/mobileImage hold the desktop and mobile campaign banner URLs.
-   An empty image reuses the homepage's current published photo. */
+/* A single homepage photograph with the existing published CMS copy/buttons.
+   The carousel configuration is retained for future campaigns, but is inactive. */
 window.VH_HOME_CAMPAIGN = Object.freeze({
   enabled: true,
+  presentation: 'single',
   autoSlideMs: 7000,
   slideDurationMs: 700,
   image: 'assets/campaigns/black-friday-desktop.png',
@@ -19,7 +19,7 @@ window.VH_HOME_CAMPAIGN = Object.freeze({
   buttonText: 'ВІДКРИТИ РОЗПРОДАЖ →',
   // Independent popup switch. Change id for a new campaign, not for a text edit.
   popup: {
-    enabled: true,
+    enabled: false,
     id: 'black-friday-2026',
     delayMs: 5000,
     // Shared Hero/popup deadline in Kyiv time; null hides both countdowns.

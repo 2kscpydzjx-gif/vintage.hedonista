@@ -1,12 +1,12 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const {fixture}=require('./cms-browser-fixture.cjs'),{mockCampaignPhotos}=require('./campaign-photos.cjs');
+const {fixture}=require('./cms-browser-fixture.cjs'),{campaignTestConfig,mockCampaignPhotos}=require('./campaign-photos.cjs');
 const root=path.resolve(__dirname,process.env.VH_TEST_BUILT==='1'?'../dist':'..'),base='http://127.0.0.1:8765';
 (async()=>{const f=await fixture({reducedMotion:'no-preference'});try{
  f.user(null);f.session(null);await mockCampaignPhotos(f.context,f.png);
  f.settings({hero_title:'VINTAZHKA — МИСТЕЦТВО БУТИ СОБОЮ',hero_main_image:base+'/assets/test-upload.png'});
  f.set('home','published',{shared:{cmsPageDraft:{existing:{'existing-0':{design:{photoPreset:'gradient-hero'},images:{image0:base+'/assets/test-upload.png'}}}}}});
  await f.context.addInitScript(()=>{try{localStorage.setItem('vh_campaign_dismissed_black-friday-2026','1')}catch{}});
- await f.context.route('**/home-campaign-config*.js*',r=>r.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(root,'home-campaign-config.js'),'utf8')+'\nwindow.VH_HOME_CAMPAIGN={...VH_HOME_CAMPAIGN,popup:{...VH_HOME_CAMPAIGN.popup,enabled:false}};'}));
+ await f.context.route('**/home-campaign-config*.js*',r=>r.fulfill({contentType:'text/javascript',body:campaignTestConfig+'\nwindow.VH_HOME_CAMPAIGN={...VH_HOME_CAMPAIGN,popup:{...VH_HOME_CAMPAIGN.popup,enabled:false}};'}));
  const p=await f.context.newPage();
  for(const width of [390,1366]){
   await p.setViewportSize({width,height:900});await p.goto(base+'/index.html');await p.locator('.vh-hero-controls').waitFor();await p.evaluate(()=>document.fonts.ready);

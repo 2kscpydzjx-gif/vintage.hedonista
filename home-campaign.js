@@ -1,4 +1,4 @@
-/* Two-slide campaign Hero. Published CMS content remains the original slide. */
+/* Homepage photograph and optional campaign carousel; CMS owns the native copy. */
 (()=>{
  'use strict';
  if(!document.body.classList.contains('home-page')||new URLSearchParams(location.search).get('cms-preview')==='1')return;
@@ -15,7 +15,7 @@
   return imageUrl(photo?.currentSrc||photo?.src||window.VH_CONFIG?.shareImageUrl||'');
  }
  function loadPhoto(picture,img,config,hero){
-  const fallback=currentPhoto(hero),desktop=imageUrl(config.image)||fallback;
+  const fallback=imageUrl(config.fallbackImage)||currentPhoto(hero),desktop=imageUrl(config.image)||fallback;
   const mobile=imageUrl(config.mobileImage);
   let usingFallback=false;
   const properties=['width','height','left','top'].map(name=>'--vh-campaign-image-'+name);
@@ -110,6 +110,28 @@
   const storage=e=>{if(e.key===key&&e.newValue==='1'){stopped=true;clearTimeout(timer);if(dialog?.open)close()}};
   window.addEventListener('storage',storage);
   return {key,destroy(){stopped=true;clearTimeout(timer);cleanupPhoto();cleanupCountdown();window.removeEventListener('storage',storage);if(dialog){dialog.removeEventListener('close',closed);if(dialog.open)dialog.close();release();dialog.remove()}}};
+ }
+ function mountSingle(hero,config){
+  const layer=document.createElement('div');layer.className='vh-hero-background';layer.dataset.vhHeroUi='';layer.setAttribute('aria-hidden','true');
+  const picture=document.createElement('picture'),img=document.createElement('img');
+  const motion=matchMedia('(prefers-reduced-motion:reduce)');let queued=motion.matches,destroyed=false;
+  layer.dataset.vhEnter=queued?'complete':'pending';
+  function finish(){queued=true;layer.dataset.vhEnter='complete'}
+  function loaded(){
+   if(queued||destroyed)return;
+   img.decode().catch(()=>{}).then(()=>{
+    if(queued||destroyed||!img.complete||!img.naturalWidth)return;queued=true;
+    const start=()=>{if(!destroyed&&layer.dataset.vhEnter==='pending')layer.dataset.vhEnter=motion.matches?'complete':'running'};
+    if(window.VHCMSBoot?.whenVisible)window.VHCMSBoot.whenVisible(start);else start();
+   });
+  }
+  const ended=e=>{if(e.target===layer&&e.animationName==='vh-single-hero-reveal')finish()};
+  const preference=()=>{if(motion.matches)finish()};
+  img.addEventListener('load',loaded);layer.addEventListener('animationend',ended);motion.addEventListener('change',preference);
+  img.alt='';img.decoding='async';img.fetchPriority='high';img.style.objectPosition=config.imagePosition||'center';picture.append(img);layer.append(picture);
+  hero.classList.add('vh-hero-single');hero.prepend(layer);
+  const cleanup=loadPhoto(picture,img,{...config,fallbackImage:config.image},hero);
+  return {hero,mode:'single',refresh(){hero.classList.add('vh-hero-single');if(!layer.isConnected){if(layer.dataset.vhEnter==='running')finish();hero.prepend(layer)}},destroy(){destroyed=true;cleanup();img.removeEventListener('load',loaded);layer.removeEventListener('animationend',ended);motion.removeEventListener('change',preference);layer.remove();hero.classList.remove('vh-hero-single')}};
  }
  function mount(hero,config){
   let index=0,start=null,imageLoaded=false,cleanupPhoto=()=>{};
@@ -242,6 +264,12 @@
   const config=window.VH_HOME_CAMPAIGN,hero=document.querySelector('body.home-page>.hero');
   if(!config?.enabled){instance?.destroy();instance=null;popup?.destroy();popup=null;return}
   if(!hero||!window.__VH_PUBLISHED_READY||window.__VH_PUBLICATION_ERROR||getComputedStyle(hero).display==='none')return;
+  if(config.presentation==='single'){
+   popup?.destroy();popup=null;
+   if(instance?.hero===hero&&instance.mode==='single'){instance.refresh();return}
+   instance?.destroy();instance=mountSingle(hero,config);return;
+  }
+  if(instance?.mode==='single'){instance.destroy();instance=null}
   if(!config.popup?.enabled){popup?.destroy();popup=null}
   else if(!popup||popup.key!=='vh_campaign_dismissed_'+config.popup.id){popup?.destroy();popup=mountPopup(hero,config)}
   if(instance?.hero===hero&&hero.querySelector('.vh-hero-controls')){instance.refresh();return}
