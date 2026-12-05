@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import {database,asUser,rpc,ids,admin,customer,cap,look} from './unified-orders-db-fixture.mjs';
+const db=await database();const scalar=async sql=>(await db.query(sql)).rows[0].n;
+const manual=(pids,extra={})=>({p_request_id:crypto.randomUUID(),p_product_ids:pids,p_customer_name:'Тестова покупчиня',p_contact:'+380000000000',p_source:'shafa',...extra});
+const checkout=(pids,extra={})=>({p_product_ids:pids,p_customer_name:'Тестова покупчиня',p_contact:'+380000000000',p_email:'buyer@example.test',...extra});
+try{
+ const args=manual(ids.slice(0,2));
+ await assert.rejects(asUser(db,'anon',null,()=>rpc(db,'vh_admin_create_order',args)),/permission denied/);
+ await assert.rejects(asUser(db,'authenticated',customer,()=>rpc(db,'vh_admin_create_order',args)),/ADMIN_REQUIRED/);
+ const o=await asUser(db,'authenticated',admin,()=>rpc(db,'vh_admin_create_order',args));
+ assert.equal(o.total,2900);assert.equal(o.order_ids.length,1);assert.equal(await scalar('select count(*)::int n from orders'),1);assert.equal(await scalar('select count(*)::int n from order_items'),2);
+ assert.equal(await scalar("select count(*)::int n from products where status='reserved'"),2);
+ assert.equal(await scalar('select count(*)::int n from test_mail_requests'),0);assert.equal(await scalar('select count(*)::int n from test_telegram_events'),0);
+ let saved=(await db.query('select * from orders')).rows[0];assert.equal(saved.user_id,null);assert.equal(saved.sales_source,'shafa');assert.equal(saved.email,null);
+ const replay=await asUser(db,'authenticated',admin,()=>rpc(db,'vh_admin_create_order',args));assert.equal(replay.order_id,o.order_id);assert.equal(replay.replayed,true);
+ await assert.rejects(asUser(db,'authenticated',admin,()=>rpc(db,'vh_admin_create_order',{...args,p_source:'instagram'})),/REQUEST_CONFLICT/);
+ await assert.rejects(asUser(db,'authenticated',admin,()=>rpc(db,'vh_admin_create_order',manual([ids[0],ids[4]]))),/PRODUCT_NOT_AVAILABLE/);
+ assert.equal((await db.query('select status from products where id=$1',[ids[4]])).rows[0].status,'published');
+ await assert.rejects(asUser(db,'authenticated',admin,()=>rpc(db,'vh_admin_create_order',manual([ids[4],ids[4]]))),/DUPLICATE_PRODUCTS/);
+ await assert.rejects(asUser(db,'authenticated',admin,()=>rpc(db,'vh_admin_create_order',manual([ids[4]],{p_notify:true}))),/INVALID_CUSTOMER_DATA/);
+ await asUser(db,'authenticated',admin,()=>db.query("UPDATE orders SET status='confirmed' WHERE id=$1",[o.order_id]));
+ assert.equal(await scalar('select count(*)::int n from order_status_history'),2);
+ await asUser(db,'authenticated',admin,()=>db.query("UPDATE orders SET status='received' WHERE id=$1",[o.order_id]));
+ assert.equal(await scalar("select count(*)::int n from products where status='sold'"),2);
+ await asUser(db,'authenticated',admin,()=>db.query('DELETE FROM orders WHERE id=$1',[o.order_id]));
+ assert.equal(await scalar("select count(*)::int n from products where status='sold'"),2,'deleting fulfilled order must not restock sold clothes');
+ await assert.rejects(asUser(db,'authenticated',admin,()=>rpc(db,'vh_admin_create_order',args)),/ORDER_ALREADY_DELETED/);
+ const c=await asUser(db,'authenticated',customer,()=>rpc(db,'vh_create_checkout_order',checkout(ids.slice(2,4),{p_capsule_id:cap,p_look_id:look})));
+ assert.equal(c.total,2400);assert.equal(c.bundle_discount,100);assert.equal(c.items_count,2);assert.equal(await scalar('select count(*)::int n from test_mail_requests'),1);assert.equal(await scalar('select count(*)::int n from test_telegram_events'),1);
+ assert.equal(await asUser(db,'anon',null,()=>scalar('select count(*)::int n from orders')),0);
+ assert.equal(await asUser(db,'authenticated',customer,()=>scalar('select count(*)::int n from order_items')),2);
+ // Even if a customer-update policy is later added, protected metadata remains admin-only.
+ await db.exec('CREATE POLICY test_customer_update ON orders FOR UPDATE TO authenticated USING(user_id=auth.uid()) WITH CHECK(user_id=auth.uid())');
+ await assert.rejects(asUser(db,'authenticated',customer,()=>db.query("UPDATE orders SET sales_source='shafa',customer_notifications=false WHERE id=$1",[c.order_id])),/ADMIN_REQUIRED/);
+ await db.exec('DROP POLICY test_customer_update ON orders');
+ await assert.rejects(asUser(db,'anon',null,()=>db.exec("INSERT INTO orders(customer_name,sales_source,customer_notifications) VALUES('Bad','shafa',false)")),/permission denied/);
+ await asUser(db,'authenticated',admin,()=>db.query("UPDATE orders SET status='cancelled' WHERE id=$1",[c.order_id]));
+ assert.equal(await scalar("select count(*)::int n from products where id in ('"+ids.slice(2,4).join("','")+"') and status='published'"),2);
+ const n=await asUser(db,'anon',null,()=>rpc(db,'vh_create_checkout_order',checkout(ids.slice(4,6))));
+ assert.equal(n.total,2900);assert.equal(n.order_ids.length,1);assert.equal(n.items_count,2);
+ const notified=await asUser(db,'authenticated',admin,()=>rpc(db,'vh_admin_create_order',manual([ids[6]],{p_source:'instagram',p_email:'buyer@example.test',p_notify:true})));
+ assert.equal(notified.total,1600);assert.equal(await scalar('select count(*)::int n from test_telegram_events'),2);
+ const count=await scalar('select count(*)::int n from test_mail_requests');assert.equal(count,4);
+ // All or nothing even if a child insert fails after the header insert/queued notification.
+ await db.exec("CREATE FUNCTION public.test_reject_line() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'simulated line failure'; END $$; CREATE TRIGGER reject_line BEFORE INSERT ON order_items FOR EACH ROW EXECUTE FUNCTION test_reject_line();");
+ const headers=await scalar('select count(*)::int n from orders');
+ await assert.rejects(asUser(db,'anon',null,()=>rpc(db,'vh_create_checkout_order',checkout([ids[7]]))),/simulated line failure/);
+ assert.equal(await scalar('select count(*)::int n from orders'),headers);assert.equal(await scalar('select count(*)::int n from test_mail_requests'),count);assert.equal((await db.query('select status from products where id=$1',[ids[7]])).rows[0].status,'published');
+ await db.exec('DROP TRIGGER reject_line ON order_items');
+ // Historical one-product headers have no lines, but keep a single inventory lifecycle.
+ const legacy=(await db.query("INSERT INTO orders(product_id,product_name,customer_name,amount,customer_notifications) VALUES($1,'Історичний товар','Тест',1700,false) RETURNING id",[ids[7]])).rows[0];
+ await db.query("UPDATE products SET status='reserved' WHERE id=$1",[ids[7]]);
+ await asUser(db,'authenticated',admin,()=>db.query("UPDATE orders SET status='cancelled' WHERE id=$1",[legacy.id]));
+ assert.equal((await db.query('SELECT status FROM products WHERE id=$1',[ids[7]])).rows[0].status,'published');
+ await asUser(db,'authenticated',admin,()=>db.query("UPDATE orders SET status='confirmed' WHERE id=$1",[legacy.id]));
+ assert.equal((await db.query('SELECT status FROM products WHERE id=$1',[ids[7]])).rows[0].status,'reserved');
+ await asUser(db,'authenticated',admin,()=>db.query('DELETE FROM orders WHERE id=$1',[legacy.id]));
+ assert.equal((await db.query('SELECT status FROM products WHERE id=$1',[ids[7]])).rows[0].status,'published');
+ await db.query("UPDATE products SET price=9999,name='Змінена назва' WHERE id=$1",[ids[6]]);
+ const snapshot=(await db.query('SELECT product_name,unit_price FROM order_items WHERE order_id=$1',[notified.order_id])).rows[0];assert.equal(Number(snapshot.unit_price),1600);assert.equal(snapshot.product_name,'Ретро сумка');
+ console.log('PASS unified orders SQL: grouping, prices, capsule, RLS/admin auth, opt-in notifications, replay protection, stock/status/delete, rollback');
+}finally{await db.close()}

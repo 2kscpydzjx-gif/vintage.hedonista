@@ -23,12 +23,10 @@ const fill=async p=>{for(const [id,value] of Object.entries({checkoutName:'Ол�
   const subtotal=chosen.reduce((n,p)=>n+p.price,0),total=args.p_capsule_id&&price>0?Math.min(price,subtotal):subtotal;
   const make=(product,amount)=>({id:'order-'+created.length,customer_name:args.p_customer_name,phone:args.p_contact,email:args.p_email,comment:args.p_comment,status:'new',amount,created_at:'2026-10-27T10:00:00Z',product_name:product?.name||'Цільна капсула',product_id:product?.id||null,capsule_id:args.p_capsule_id||null});
   const orderIds=[];
-  // Model the existing API distinction: no capsule IDs means separate product orders.
-  if(args.p_capsule_id){
-   assert.equal(args.p_capsule_id,capId);assert.equal(args.p_look_id,mainId);assert.deepEqual([...args.p_product_ids].sort(),[...ids].sort());
-   const order=make(null,total);created.push(order);orderIds.push(order.id);
-   chosen.forEach(p=>lines.push({order_id:order.id,product_id:p.id,product_name:p.name,unit_price:p.price}));
-  }else for(const p of chosen){const order=make(p,p.price);created.push(order);orderIds.push(order.id)}
+  // Every checkout has one parent, with immutable item snapshots.
+  if(args.p_capsule_id){assert.equal(args.p_capsule_id,capId);assert.equal(args.p_look_id,mainId);assert.deepEqual([...args.p_product_ids].sort(),[...ids].sort())}
+  const order=make(null,total);created.push(order);orderIds.push(order.id);
+  chosen.forEach(p=>lines.push({order_id:order.id,product_id:p.id,product_name:p.name,unit_price:p.price}));
   f.data('orders',created);f.data('order_items',lines);
   return {data:{success:true,total,order_ids:orderIds},error:null};
  });
@@ -69,11 +67,11 @@ const fill=async p=>{for(const [id,value] of Object.entries({checkoutName:'Ол�
  await open(0);await checkout();await p.evaluate(()=>{const cart=vhGetCart();delete cart[0].capsule_offer;vhSetCart(cart)});await assertBlocked(/неповна/);
  // Alternative look and ordinary purchases retain their existing individual-product path.
  await open(0);await p.evaluate(()=>vhSetCart([]));await p.locator('#vhCartBackdrop').click({position:{x:4,y:4}});await p.locator('#capsuleLookTrack .capsule-look-option').nth(1).click();await p.locator('#capsuleAddAll').click();
- assert.ok(await p.evaluate(()=>vhGetCart().every(x=>!x.capsule_offer)));await checkout();const before=created.length;await p.locator('.checkout-submit').click();await p.locator('.checkout-success').waitFor();assert.equal(created.length-before,2);assert.equal(f.rpcCalls.findLast(x=>x.name==='vh_create_checkout_order').args.p_capsule_id,null);
+ assert.ok(await p.evaluate(()=>vhGetCart().every(x=>!x.capsule_offer)));await checkout();const before=created.length;await p.locator('.checkout-submit').click();await p.locator('.checkout-success').waitFor();assert.equal(created.length-before,1);assert.equal(f.rpcCalls.findLast(x=>x.name==='vh_create_checkout_order').args.p_capsule_id,null);
  // The admin reads the stored parent and its actual line records as one capsule with five products.
  f.data('orders',[created[0]]);f.data('order_items',lines.filter(l=>l.order_id===created[0].id));
- const admin=await f.context.newPage();await admin.goto(base+'/admin/admin.html?page=orders');await admin.locator('#ordersTable .order-card-v135').waitFor();assert.equal(await admin.locator('#ordersTable .order-card-v135').count(),1);assert.match(await admin.locator('#ordersTable').textContent(),/Комплект · 5 речей/);
- await admin.locator('#ordersTable .order-card-v135').click();await admin.locator('#vhCapsuleOrderLines').waitFor({state:'visible'});assert.match(await admin.locator('#vhCapsuleOrderLines').textContent(),/Склад капсули \(5\)/);for(const product of products)assert.ok((await admin.locator('#vhCapsuleOrderLines').textContent()).includes(product.name));assert.equal(await admin.locator('#odCity').textContent(),'Одеса');
- await admin.reload();await admin.locator('#ordersTable .order-card-v135').waitFor();assert.equal(await admin.locator('#ordersTable .order-card-v135').count(),1);assert.match(await admin.locator('#ordersTable').textContent(),/Комплект · 5 речей/);
- assert.deepEqual(f.errors,[]);console.log('PASS: real capsule page → cart → checkout → one parent with five lines → admin/reload, zero/equal/higher/discounted prices, main-look identity, old-cart recovery and fail-closed invalid/mixed capsules; ordinary orders retained. All writes/emails isolated.');
+ const admin=await f.context.newPage();await admin.goto(base+'/admin/admin.html?page=orders');await admin.locator('#ordersTable .order-card-v135').waitFor();assert.equal(await admin.locator('#ordersTable .order-card-v135').count(),1);assert.match(await admin.locator('#ordersTable').textContent(),/5 товарів/);
+ await admin.locator('#ordersTable .order-card-v135').click();await admin.locator('#vhCapsuleOrderLines').waitFor({state:'visible'});assert.match(await admin.locator('#vhCapsuleOrderLines').textContent(),/Склад капсули \(5\)/);for(const product of products)assert.ok((await admin.locator('#orderModalProduct').textContent()).includes(product.name));assert.equal(await admin.locator('#odCity').textContent(),'Одеса');
+ await admin.reload();await admin.locator('#ordersTable .order-card-v135').waitFor();assert.equal(await admin.locator('#ordersTable .order-card-v135').count(),1);assert.match(await admin.locator('#ordersTable').textContent(),/5 товарів/);
+ assert.deepEqual(f.errors,[]);console.log('PASS: real capsule page → cart → checkout → one parent with five lines → admin/reload, zero/equal/higher/discounted prices, main-look identity, old-cart recovery and fail-closed invalid/mixed capsules; ordinary carts grouped too. All writes/emails isolated.');
 }finally{await f.browser.close()}})().catch(e=>{console.error(e);process.exit(1)});

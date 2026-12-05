@@ -73,7 +73,7 @@ export function createOrderEmailHandler({createClient,env,fetch:send=globalThis.
    // An order row is read only after a verified user or trusted webhook.
    // Customer requests additionally constrain the row to their verified user ID.
    db||=createClient(url,serviceKey,{db:{schema:'public'},auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
-   let query=db.from('orders').select('*,products(name,brand,cover_image)').eq('id',orderId);
+   let query=db.from('orders').select('*,products(name,brand,cover_image),order_items(product_id,product_name,unit_price)').eq('id',orderId);
    if(!webhook&&!isAdmin)query=query.eq('user_id',owner);
    const {data:order,error}=await query.maybeSingle();
    if(error)return reply(503,{ok:false,error:'Email service unavailable'});
@@ -83,6 +83,7 @@ export function createOrderEmailHandler({createClient,env,fetch:send=globalThis.
    if(!Number.isSafeInteger(order.vh_email_version)||order.vh_email_version<0)return reply(503,{ok:false,error:'Email service unavailable'});
    if(webhook&&(order.status!==body.record.status||order.vh_email_version!==body.record.vh_email_version))return reply(200,{ok:true,skipped:true});
    if(order.status==='shipped'&&!String(order.ttn||'').trim())return reply(200,{ok:true,skipped:true});
+   if(order.customer_notifications===false)return reply(200,{ok:true,skipped:true});
    if(!order.email)return reply(200,{ok:true,skipped:true});
    const testMode=env('TEST_MODE')==='true';
    const recipient=testMode?env('TEST_EMAIL'):order.email;

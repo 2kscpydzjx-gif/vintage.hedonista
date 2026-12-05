@@ -23,6 +23,7 @@
  }
  const definitions=[
   ['sidebar',null,()=>compact.matches&&sidebar.classList.contains('open'),()=>setMenu(false),'Розділи адміністративної панелі'],
+  ['newOrderModal','.order-modal-card',el=>!el.classList.contains('hidden'),()=>window.closeNewOrder?.(),'Нове замовлення'],
   ['orderModal','.order-modal-card',el=>!el.classList.contains('hidden'),()=>window.closeOrderModal?.(),'Деталі замовлення'],
   ['mediaPickerV132','.media-picker-panel-v132',el=>!el.classList.contains('hidden'),()=>window.closeMediaPickerV132?.(),'Вибрати фотографію'],
   ['customerProfileModalV130','.customer-profile-panel-v130',el=>!el.classList.contains('hidden'),el=>el.querySelector('[data-close-customer]')?.click(),'Профіль клієнта'],
@@ -50,19 +51,21 @@
   }
   for(const button of document.querySelectorAll('button[title]:not([aria-label])'))if(!button.textContent.trim()||/^[×✕↑↓]+$/.test(button.textContent.trim()))button.setAttribute('aria-label',button.title);
  }
+ const attr=(el,name,value)=>{if(value===null){if(el.hasAttribute(name))el.removeAttribute(name)}else if(el.getAttribute(name)!==value)el.setAttribute(name,value)};
+ const inert=(el,value)=>{if(el.inert!==value)el.inert=value};
  function sync(){
   scheduled=false;let newlyOpened=null,closedOpener=null;
   for(const [id,selector,isOpen,closeDialog,label] of definitions){
    const root=$(id);if(!root)continue;const box=selector?root.querySelector(selector):root;if(!box)continue;
    let r=records.get(root);if(!r){r={root,box,open:false,closeDialog};records.set(root,r);box.tabIndex=-1;if(!box.hasAttribute('aria-label')&&!box.hasAttribute('aria-labelledby'))box.setAttribute('aria-label',label);const dismiss=box.querySelector('button.close,button[data-media-close],button[data-close-customer]');if(dismiss&&!dismiss.hasAttribute('aria-label'))dismiss.setAttribute('aria-label','Закрити')}
    const open=isOpen(root)&&visible(root);
-   if(id==='sidebar'){root.inert=compact.matches&&!open;menu.setAttribute('aria-expanded',String(open));if(backdrop.hidden!==!open)backdrop.hidden=!open;if(compact.matches){box.setAttribute('role','dialog');box.setAttribute('aria-modal','true')}else{box.removeAttribute('role');box.removeAttribute('aria-modal')}}
-   else{box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');root.inert=!open}
+   if(id==='sidebar'){inert(root,compact.matches&&!open);attr(menu,'aria-expanded',String(open));if(backdrop.hidden!==!open)backdrop.hidden=!open;if(compact.matches){attr(box,'role','dialog');attr(box,'aria-modal','true')}else{attr(box,'role',null);attr(box,'aria-modal',null)}}
+   else{attr(box,'role','dialog');attr(box,'aria-modal','true');inert(root,!open)}
    if(open===r.open)continue;r.open=open;
    if(open){r.opener=document.activeElement;stack.push(r);newlyOpened=r}else{const i=stack.indexOf(r);if(i>=0)stack.splice(i,1);closedOpener=r.opener}
   }
-  const top=stack.at(-1);app.inert=!!top&&top.root!==sidebar;main.inert=top?.root===sidebar;actions.inert=!!top;document.body.classList.toggle('vh-admin-overlay-open',!!top);
-  for(const r of stack)r.root.inert=r!==top;
+  const top=stack.at(-1);inert(app,!!top&&top.root!==sidebar);inert(main,top?.root===sidebar);inert(actions,!!top);document.body.classList.toggle('vh-admin-overlay-open',!!top);
+  for(const r of stack)inert(r.root,r!==top);
   if(top&&(newlyOpened===top||!top.box.contains(document.activeElement)))focus(top.box.querySelector('button[aria-label],button.close,[data-media-close],[data-close-customer]')||top.box);
   else if(!top&&closedOpener?.isConnected&&!closedOpener.closest('[inert]'))focus(closedOpener);
   syncActions();
