@@ -556,8 +556,8 @@
       <g:additional_image_link>https://yffwjgwwkapdrpwyjwfp.supabase.co/storage/v1/object/public/vintage-media/products/3a142c65-efdb-4419-ae58-e3335407f371-1790749672481-6-e231379d-3f48-4b7d-a557-235908959ca0.webp</g:additional_image_link>
       <g:additional_image_link>https://yffwjgwwkapdrpwyjwfp.supabase.co/storage/v1/object/public/vintage-media/products/3a142c65-efdb-4419-ae58-e3335407f371-1790749673524-7-db84ab20-37c2-4033-8392-4273b0a204fe.webp</g:additional_image_link>
       <g:additional_image_link>https://yffwjgwwkapdrpwyjwfp.supabase.co/storage/v1/object/public/vintage-media/products/3a142c65-efdb-4419-ae58-e3335407f371-1788940162740-8-0cc6fedf-5488-4e27-a356-98bbdeb5dd74.webp</g:additional_image_link>
-      <g:availability>in_stock</g:availability>
-      <g:price>1190.00 UAH</g:price>
+      <g:availability>out_of_stock</g:availability>
+      <g:price>1400.00 UAH</g:price>
       <g:condition>used</g:condition>
       <g:gender>female</g:gender>
       <g:age_group>adult</g:age_group>
@@ -745,7 +745,7 @@
       <g:additional_image_link>https://yffwjgwwkapdrpwyjwfp.supabase.co/storage/v1/object/public/vintage-media/products/5b49b492-3af1-4f73-b2fe-86fded33f4a8-1788103631883-3-0abf5716-593e-4320-9140-aa71fbdbe947.webp</g:additional_image_link>
       <g:additional_image_link>https://yffwjgwwkapdrpwyjwfp.supabase.co/storage/v1/object/public/vintage-media/products/5b49b492-3af1-4f73-b2fe-86fded33f4a8-1788103632495-4-3706f2c8-7bc8-4162-9a64-ede4226e8581.webp</g:additional_image_link>
       <g:additional_image_link>https://yffwjgwwkapdrpwyjwfp.supabase.co/storage/v1/object/public/vintage-media/products/5b49b492-3af1-4f73-b2fe-86fded33f4a8-1788103633128-5-54bc18bc-4879-417c-b0a6-ed0afd67ba92.webp</g:additional_image_link>
-      <g:availability>out_of_stock</g:availability>
+      <g:availability>in_stock</g:availability>
       <g:price>500.00 UAH</g:price>
       <g:condition>used</g:condition>
       <g:gender>female</g:gender>
@@ -2065,7 +2065,7 @@
       <g:additional_image_link>https://yffwjgwwkapdrpwyjwfp.supabase.co/storage/v1/object/public/vintage-media/products/e5c13559-3654-4578-907a-a0c30db705f0-1789046792228-5-6bd38c33-bd11-4171-ab23-cc38b0539448.webp</g:additional_image_link>
       <g:additional_image_link>https://yffwjgwwkapdrpwyjwfp.supabase.co/storage/v1/object/public/vintage-media/products/e5c13559-3654-4578-907a-a0c30db705f0-1789046793067-6-e08ebd0e-53f2-433b-825d-3f4b2a7b3a64.webp</g:additional_image_link>
       <g:additional_image_link>https://yffwjgwwkapdrpwyjwfp.supabase.co/storage/v1/object/public/vintage-media/products/e5c13559-3654-4578-907a-a0c30db705f0-1789046794066-7-50316ef3-6a5a-45e0-8b1c-b49b1efad939.webp</g:additional_image_link>
-      <g:availability>in_stock</g:availability>
+      <g:availability>out_of_stock</g:availability>
       <g:price>1500.00 UAH</g:price>
       <g:condition>new</g:condition>
       <g:gender>female</g:gender>
