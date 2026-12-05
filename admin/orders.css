@@ -1,0 +1,76 @@
+/* One parcel presentation for every order, including legacy single-item orders. */
+.order-parcel {
+ display:inline-flex; flex:0 0 76px; width:76px; min-height:76px;
+ align-items:center; justify-content:center; flex-direction:column; gap:5px;
+ border:1px solid #725b3f; background:#1b1711; color:#d9ba8b;
+}
+.order-parcel svg {width:34px;height:34px}
+.order-parcel small {font:10px/1.4 Montserrat,sans-serif;color:inherit;white-space:nowrap}
+.order-source {display:inline-block;border:1px solid #725b3f;padding:2px 6px;color:#d9ba8b}
+.order-product-v135 {grid-template-columns:76px minmax(0,1fr)}
+.vh-admin-shell #orders .orders-toolbar-v135 {
+ grid-template-columns:minmax(240px,2fr) repeat(4,minmax(110px,1fr))!important;
+}
+.order-detail-item {display:flex;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid #433728}
+.order-detail-item img {width:72px!important;height:90px!important;object-fit:cover}
+.order-detail-item div {min-width:0}
+.order-detail-item b,.order-detail-item small {display:block;font-size:13px;line-height:1.6}
+.order-modal-product:has(.order-detail-item) {background:none;align-self:start}
+.order-modal-product:has(.order-detail-item) img {display:block}
+.order-create-card {
+ width:min(900px,calc(100vw - 32px)); display:flex; flex-direction:column; margin:auto;
+}
+.order-create-body {min-height:0;flex:1;overflow:auto;padding:24px;overscroll-behavior:contain}
+.order-create-card .order-modal-head,.order-create-card .order-modal-footer {flex-shrink:0;margin:0}
+.order-create-body .form-grid {grid-template-columns:1fr 1fr}
+.order-picker {border:1px solid #55432d;padding:16px;margin:20px 0}
+.order-picker legend {padding:0 8px;color:#d9ba8b}
+.order-picker-tools {display:grid;grid-template-columns:170px 1fr;gap:12px}
+.order-picker-results {max-height:220px;overflow:auto;margin-top:12px}
+.order-pick {
+ display:flex;width:100%;gap:16px;justify-content:space-between;text-align:left;
+ background:#17130e;color:#eee1cd;border:1px solid #483a2a;padding:12px;margin:0 0 6px;
+ cursor:pointer;align-items:center;font:12px/1.5 Montserrat,sans-serif;
+}
+.order-pick:hover,.order-pick:focus-visible {border-color:#d9ba8b}
+.order-pick small {display:block;color:#ae9377}
+.order-pick:disabled {opacity:.45;cursor:default}
+.order-pick b {white-space:nowrap}
+.order-picked {display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #433728;font-size:12px}
+.order-picked>span {flex:1}
+.order-picked .btn {min-width:40px;padding:8px}
+.order-picked-items>b {display:block;margin-top:18px}
+.order-create-total {display:flex;justify-content:space-between;align-items:center;gap:12px}
+.order-create-total strong {font:28px/1.4 Georgia,serif;color:#eee1cd}
+.order-create-hint {color:#ae9377;font-size:11px;line-height:1.7}
+.order-notify {display:flex;gap:10px;align-items:start;font-size:12px;line-height:1.7}
+.order-notify input {margin-top:4px;accent-color:#bc9967}
+#newOrderFeedback {font-size:12px;color:#e6bb8d;line-height:1.7}
+#newOrderModal {z-index:3000;padding:16px;overflow:hidden}
+#newOrderModal.hidden {display:none}
+/* Modal actions stay above the test-preview notice and visible mobile keyboard. */
+.vh-admin-shell .order-modal {padding-bottom:calc(12px + var(--vh-preview-notice-clearance,0px))!important}
+.vh-admin-shell .order-modal .order-modal-card {
+ max-height:calc(var(--admin-visible-height,100dvh) - 24px - var(--vh-preview-notice-clearance,0px))!important;
+}
+@media(max-width:1200px) {
+ .vh-admin-shell #orders .orders-toolbar-v135 {grid-template-columns:1fr 1fr!important}
+}
+@media(max-width:600px) {
+ .order-create-body {padding:16px}
+ .order-create-body .form-grid,.order-picker-tools {grid-template-columns:1fr}
+ .order-create-card {width:100%}
+ .order-picker {padding:10px}
+ .order-create-card .order-modal-footer {flex-wrap:wrap}
+ .order-create-card .order-modal-footer .btn {flex:1}
+ .order-parcel {width:60px;flex-basis:60px;min-height:68px}
+ .order-product-v135 {grid-template-columns:60px minmax(0,1fr)}
+ .vh-admin-shell #orders .orders-toolbar-v135 {grid-template-columns:1fr!important}
+ .vh-admin-shell #newOrderModal {padding-bottom:calc(12px + var(--vh-preview-notice-clearance,0px))!important}
+}
+@media(max-width:600px) {
+ .vh-admin-shell #newOrderModal .order-modal-footer .btn {
+  flex:1 1 100%!important;width:100%!important;white-space:normal!important;
+  min-height:44px;padding:12px!important;font-size:12px!important;
+ }
+}

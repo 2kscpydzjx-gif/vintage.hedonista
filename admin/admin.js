@@ -1550,25 +1550,23 @@ $('deleteProductBtn').onclick=async()=>{
 
 
 
+function orderSourceName(source){return {website:'Сайт',shafa:'Shafa',instagram:'Instagram'}[source]||'Сайт'}
+function orderItemCount(o){const n=o.items?.length||o.order_items?.length||1;return `${n} ${n===1?'товар':n>=2&&n<=4?'товари':'товарів'}`}
+function orderTitle(o){return o.product_name||o.products?.name||(o.capsule_id?'Капсула':'Замовлення')}
+function orderParcel(o){return `<span class="order-parcel" role="img" aria-label="Посилка · ${orderItemCount(o)}"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true"><path d="m5 9 11-6 11 6v14l-11 6-11-6V9Z M5 9l11 6 11-6 M16 15v14 M10 6l11 6v6"/></svg><small>${orderItemCount(o)}</small></span>`}
 async function loadOrders(){
  const {data,error}=await sb.from('orders')
    .select('*,products(id,name,slug,cover_image)')
    .order('created_at',{ascending:false});
  if(error){console.error(error);toast(error.message);return}
  orders=(data||[]).map(o=>window.VHOrderDelivery?.read(o)||o);
- // Capsule order lines are loaded separately: ordinary product orders remain unchanged.
- const capsuleOrders=orders.filter(o=>o.capsule_id);
- if(capsuleOrders.length){
-   const ids=capsuleOrders.map(o=>o.id);
-   const [{data:lines,error:lineError},{data:covers,error:coverError}]=await Promise.all([
-     sb.from('order_items').select('order_id,product_id,product_name,unit_price').in('order_id',ids),
-     sb.from('capsules').select('id,cover_image').in('id',[...new Set(capsuleOrders.map(o=>o.capsule_id))])
-   ]);
-   if(lineError)console.warn('Capsule order items:',lineError);
-   if(coverError)console.warn('Capsule covers:',coverError);
-   for(const o of capsuleOrders){
-     o.capsule_items=(lines||[]).filter(x=>x.order_id===o.id);
-     o.capsule_cover=(covers||[]).find(x=>x.id===o.capsule_id)?.cover_image||'';
+ if(orders.length){
+   const {data:lines,error:lineError}=await sb.from('order_items').select('order_id,product_id,product_name,unit_price,products(id,name,slug,cover_image)').in('order_id',orders.map(o=>o.id));
+   if(lineError){console.error('Order items:',lineError);toast('Не вдалося завантажити склад замовлень. Оновіть сторінку.');return;}
+   for(const o of orders){
+     o.items=(lines||[]).filter(x=>x.order_id===o.id);
+     if(!o.items.length&&o.product_id)o.items=[{product_id:o.product_id,product_name:o.product_name||o.products?.name,unit_price:o.amount,products:o.products}];
+     o.capsule_items=o.items;
    }
  }
  const start=new Date();start.setHours(0,0,0,0);
@@ -1589,8 +1587,8 @@ function renderRecentOrders(){
  const list=orders.slice(0,5);
  $('recentOrders').innerHTML=list.length?list.map(o=>`
  <div class="dashboard-order-row" onclick="openOrderModal('${o.id}')" style="cursor:pointer">
-   ${(o.capsule_cover||o.products?.cover_image)?`<img src="${o.capsule_cover||o.products.cover_image}" alt="">`:`<div class="no-img"></div>`}
-   <div><b>#${o.order_number||''} · ${esc(o.customer_name||'Клієнт')}</b><small>${o.product_name||o.products?.name||'Товар'} · ${statusName(o.status)}</small></div>
+   ${orderParcel(o)}
+   <div><b>#${o.order_number||''} · ${esc(o.customer_name||'Клієнт')}</b><small>${esc(orderTitle(o))} · ${statusName(o.status)}</small></div>
    <div class="right">${money(o.amount)}<small>${fmtDate(o.created_at)}</small></div>
  </div>`).join(''):'<div class="empty">Замовлень ще немає</div>'
 }
@@ -1599,18 +1597,18 @@ function renderOrders(list){
  $('ordersTable').innerHTML=list.length?`<div class="order-list-v135">${list.map(o=>`
    <article class="order-card-v135" onclick="openOrderModal('${o.id}')">
      <div class="order-product-v135">
-       ${(o.capsule_cover||o.products?.cover_image)?`<img src="${o.capsule_cover||o.products.cover_image}" alt="">`:`<span class="order-no-photo-v135">◇</span>`}
+       ${orderParcel(o)}
        <div>
          <small>#${o.order_number||String(o.id).slice(0,6)} · ${fmtDate(o.created_at)}</small>
-         <b>${o.product_name||o.products?.name||'Товар'}</b>
-         ${o.capsule_id?`<small>Комплект · ${o.capsule_items?.length||0} речей</small>`:''}
+         <b>${esc(orderTitle(o))}</b>
+         <small>${orderItemCount(o)} · <span class="order-source">${orderSourceName(o.sales_source)}</span></small>
          <em>${money(o.amount)}</em>
        </div>
      </div>
      <div class="order-client-v135">
        <small>КЛІЄНТ</small>
        <b>${esc(o.customer_name||'—')}</b>
-       <span>${esc(o.phone||o.email||'Контакт не вказано')}</span>
+       <span>${esc(o.phone||o.telegram||o.instagram||o.email||'Контакт не вказано')}</span>
      </div>
      <div class="order-delivery-v135">
        <small>ДОСТАВКА</small>
@@ -1630,14 +1628,16 @@ function renderOrders(list){
 function applyOrderFilters(){
  const q=($('orderSearch')?.value||'').toLowerCase().trim();
  const status=$('orderStatusFilter')?.value||'';
+ const source=$('orderSourceFilter')?.value||'';
  const date=$('orderDateFilter')?.value||'';
  const sort=$('orderSortFilter')?.value||'newest';
  const now=Date.now();
 
  let list=orders.filter(o=>{
-   const hay=[o.customer_name,o.product_name,o.products?.name,o.phone,o.email,o.city,o.delivery_address,o.ttn,o.admin_note,String(o.order_number||'')].filter(Boolean).join(' ').toLowerCase();
+   const hay=[o.customer_name,o.product_name,o.products?.name,...(o.items||[]).map(x=>x.product_name),orderSourceName(o.sales_source),o.phone,o.email,o.city,o.delivery_address,o.ttn,o.admin_note,String(o.order_number||'')].filter(Boolean).join(' ').toLowerCase();
    if(q&&!hay.includes(q))return false;
    if(status&&o.status!==status)return false;
+   if(source&&(o.sales_source||'website')!==source)return false;
    if(date){
      const created=new Date(o.created_at);
      if(date==='today'){
@@ -1722,7 +1722,7 @@ async function changeOrderStatus(id,status){
 
  toast('Статус оновлено');
 
- if(savedOrder?.email || o?.email){
+ if(o?.customer_notifications!==false && (savedOrder?.email || o?.email)){
    const emailResult=await sendOrderEmailV211(id,'status_changed');
    if(emailResult?.queued){toast('Статус оновлено · сповіщення обробляється')}
    else if(emailResult?.ok){
@@ -1770,14 +1770,15 @@ function fillOrderModal(o){
  if(!o)return;
  $('orderModal').dataset.id=o.id;
  $('orderModalTitle').textContent=`Замовлення #${o.order_number||''}`;
- $('orderModalProduct').innerHTML=(o.capsule_cover||o.products?.cover_image)?`<img src="${o.capsule_cover||o.products.cover_image}" alt="">`:`<div class="no-img">Немає фото</div>`;
+ $('orderModalProduct').innerHTML=(o.items||[]).map(x=>`<div class="order-detail-item">${x.products?.cover_image?`<img src="${esc(x.products.cover_image)}" alt="">`:orderParcel({items:[x]})}<div><b>${esc(x.product_name||'Товар')}</b><small>${money(x.unit_price)}</small></div></div>`).join('')||orderParcel(o);
  $('odCustomer').textContent=o.customer_name||'—';
- $('odContact').textContent=o.phone||'—';
- $('odProduct').textContent=o.product_name||o.products?.name||'—';
- const capsuleLines=o.capsule_id?(o.capsule_items||[]):[];
+ $('odContact').textContent=[o.phone,o.telegram,o.instagram,o.email].filter(Boolean).join(' · ')||'—';
+ $('odProduct').textContent=orderTitle(o);
  let linesHost=$('vhCapsuleOrderLines');
  if(!linesHost){linesHost=document.createElement('div');linesHost.id='vhCapsuleOrderLines';$('odProduct').insertAdjacentElement('afterend',linesHost)}
- linesHost.innerHTML=o.capsule_id?`<div style="margin-top:12px;font-size:13px;line-height:1.8"><b>Склад капсули (${capsuleLines.length}):</b>${capsuleLines.map((x,i)=>`<div>${i+1}. ${String(x.product_name||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))} — ${money(x.unit_price)}</div>`).join('')}<small>Ціна замовлення з урахуванням знижки: ${money(o.amount)}</small></div>`:'';
+ linesHost.innerHTML=`<small>${o.capsule_id?'Склад капсули':'Склад замовлення'} (${(o.items||[]).length||1})</small>`;
+ $('odSource').value=o.sales_source||'website';
+ $('odNotify').checked=o.customer_notifications!==false&&!!o.email;
  $('odAmount').textContent=money(o.amount);
  $('odDate').textContent=fmtDateTime(o.created_at);
  $('odStatus').textContent=statusName(o.status);
@@ -1793,7 +1794,8 @@ async function saveOrderMetaV145(){
  const id=$('orderModal')?.dataset.id;
  const o=orders.find(x=>x.id===id);
  if(!o)return;
- const payload={ttn:($('odTtn')?.value||'').trim(),admin_note:($('odAdminNote')?.value||'').trim()};
+ const payload={ttn:($('odTtn')?.value||'').trim(),admin_note:($('odAdminNote')?.value||'').trim(),sales_source:$('odSource').value,customer_notifications:$('odNotify').checked};
+ if(payload.customer_notifications&&!o.email)return toast('Для листів покупцеві потрібен email');
  const {error}=await sb.from('orders').update(payload).eq('id',id);
  if(error)return toast('Не вдалося зберегти: '+error.message);
  Object.assign(o,payload);
@@ -2563,6 +2565,7 @@ window.saveInstagramLink=saveInstagramLink;window.deleteInstagramItem=deleteInst
 
 $('orderSearch').addEventListener('input',applyOrderFilters);
  $('orderStatusFilter').addEventListener('change',applyOrderFilters);
+ $('orderSourceFilter').addEventListener('change',applyOrderFilters);
  $('orderDateFilter')?.addEventListener('change',applyOrderFilters);
  $('orderSortFilter')?.addEventListener('change',applyOrderFilters);
  $('saveOrderMetaV145')?.addEventListener('click',saveOrderMetaV145);
@@ -3450,7 +3453,7 @@ async function openCustomerProfile(id){
  modal.classList.remove('hidden');
 
  const {data:orders,error}=await sb.from('orders')
-   .select('id,product_name,amount,status,created_at,product_id,products(name,slug,cover_image)')
+   .select('id,order_number,product_name,amount,status,created_at,product_id,sales_source,capsule_id,order_items(product_id,product_name,unit_price),products(name,slug,cover_image)')
    .eq('user_id',id)
    .order('created_at',{ascending:false});
  if(error)console.error(error);
@@ -3458,10 +3461,10 @@ async function openCustomerProfile(id){
  const name=[c.first_name,c.last_name].filter(Boolean).join(' ')||c.full_name||'Без імені';
  const orderRows=(orders||[]).length?(orders||[]).map(o=>`
    <div class="customer-profile-order-v130">
-     <div class="customer-profile-order-img-v130">${(o.capsule_cover||o.products?.cover_image)?`<img src="${o.capsule_cover||o.products.cover_image}" alt="">`:'<span></span>'}</div>
+     <div class="customer-profile-order-img-v130">${orderParcel({...o,items:o.order_items})}</div>
      <div>
        <small>${fmtDate(o.created_at)}</small>
-       <b>${o.product_name||o.products?.name||'Товар'}</b>
+       <b>${esc(orderTitle(o))}</b>
        <em>${money(o.amount)}</em>
      </div>
      <strong>${String(o.status||'new').toUpperCase()}</strong>
