@@ -17,8 +17,14 @@ const rows=p=>p.locator('#productsTable tbody tr').evaluateAll(els=>els.map(el=>
  assert.equal(await p.locator('#app').isVisible(),false,'partially loaded template was shown');assert.equal(await p.locator('#loading').isVisible(),true);
  release();await p.locator('#app:not(.hidden)').waitFor({state:'visible'});await p.waitForFunction(()=>window.__startup.length>1);const frames=await p.evaluate(()=>{window.__stopStartup=true;return window.__startup});assert.ok(frames.every(x=>x.rows===100&&!x.initial),'first visible frames had empty products or unsettled page');
  assert.equal(await p.locator('#productsTable a.product-edit-link').count(),100);
+ assert.equal(await p.locator('#products').getByText('«Редагувати» можна відкрити в новій вкладці через праву кнопку миші.').count(),0);
+ assert.equal(await p.locator('#productResultsCount').textContent(),'Показано 100 із 100');
+ assert.ok(await p.locator('#productResultsCount').evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=14));
  await p.evaluate(()=>window.__navigationSentinel='same-document');await p.locator('#sidebar [data-page=categories]').click();await p.locator('#categories.active').waitFor();await p.locator('#sidebar [data-page=products]').click();await p.locator('#products.active').waitFor();assert.equal(await p.evaluate(()=>window.__navigationSentinel),'same-document','menu navigation reloaded the document');
  for(const status of ['published','reserved','sold']){await p.locator('#productStatus').selectOption(status);assert.deepEqual(await rows(p),products.filter(x=>x.status===status).map(x=>x.id))}
+ await reset(p);await extra(p);await p.locator('#productBrandFilter').selectOption('marc cain');await closeExtra(p);
+ assert.deepEqual(await rows(p),products.filter(x=>x.brand==='Marc Cain').map(x=>x.id));
+ assert.equal(await p.locator('#productResultsCount').textContent(),'Показано 50 із 100');
  await reset(p);await extra(p);await p.locator('#productSizeFilter').selectOption('missing');await closeExtra(p);const missing=x=>!x.size||!String(x.size).trim()||x.size==='—';assert.deepEqual(await rows(p),products.filter(missing).map(x=>x.id));
  await p.locator('#productStatus').selectOption('published');assert.deepEqual(await rows(p),products.filter(x=>x.status==='published'&&missing(x)).map(x=>x.id));
  // One category menu covers both the parent and its child categories.
@@ -29,10 +35,11 @@ const rows=p=>p.locator('#productsTable tbody tr').evaluateAll(els=>els.map(el=>
  await p.locator('#productMeasurementsFilter').selectOption('filled');await p.locator('#productSizeFilter').selectOption('missing');await p.locator('#productSeasonFilter').selectOption('Демісезон');await closeExtra(p);
  const combined=products.filter((x,i)=>(!x.size||!String(x.size).trim()||x.size==='—')&&x.season==='Демісезон'&&(i%3===0||(i%3===1&&i!==7))).map(x=>x.id);assert.deepEqual(await rows(p),combined);assert.equal(await p.locator('#productExtraFilterCount').textContent(),'3');
  await p.reload();await p.locator('#app:not(.hidden)').waitFor();assert.deepEqual(await rows(p),combined);assert.equal(await p.locator('#productExtraFilterCount').textContent(),'3');
+ await extra(p);await p.locator('#productBrandFilter').selectOption('gina tricot');await closeExtra(p);await p.reload();await p.locator('#app:not(.hidden)').waitFor();assert.deepEqual(await rows(p),combined);assert.equal(await p.locator('#productBrandFilter').inputValue(),'gina tricot');assert.equal(await p.locator('#productExtraFilterCount').textContent(),'4');
  await extra(p);await p.keyboard.press('Escape');assert.equal(await p.locator('#productExtraFilters').evaluate(el=>el.open),false);await extra(p);await p.locator('#productSearch').click();assert.equal(await p.locator('#productExtraFilters').evaluate(el=>el.open),false);
  assert.equal(await p.locator('.product-quick-filters,[data-product-status]').count(),0);assert.equal(await p.locator('#products').evaluate(el=>el.classList.contains('has-local-changes')),false);
  await reset(p);await p.locator('#productSearch').fill('CAIN ЖАКЕТ');assert.deepEqual(await rows(p),products.filter(x=>x.brand==='Marc Cain').map(x=>x.id));await p.locator('#productSearch').fill('piece-027');assert.deepEqual(await rows(p),['piece-027']);
- await reset(p);await p.locator('#productStatus').selectOption('published');await p.locator('#productSearch').fill('жакет');await p.locator('#productCategoryFilter').selectOption('admin-category');
+ await reset(p);assert.equal(await p.locator('#productBrandFilter').inputValue(),'');await p.locator('#productStatus').selectOption('published');await p.locator('#productSearch').fill('жакет');await p.locator('#productCategoryFilter').selectOption('admin-category');await extra(p);await p.locator('#productBrandFilter').selectOption('gina tricot');await closeExtra(p);
  await p.evaluate(()=>scrollTo(0,1050));await p.waitForFunction(()=>scrollY>900);
  const edit=p.locator('#productsTable a.product-edit-link').nth(14);await edit.scrollIntoViewIfNeeded();const before=await p.evaluate(()=>({scroll:scrollY,href:location.href})),productId=await edit.getAttribute('data-product-id');
  const href=await edit.getAttribute('href');assert.equal(new URL(href,base).searchParams.get('productId'),productId);
@@ -51,6 +58,7 @@ const rows=p=>p.locator('#productsTable tbody tr').evaluateAll(els=>els.map(el=>
  // Refetching after a save must use current filters, not render all products.
  await p.evaluate(()=>loadProducts());assert.deepEqual(await rows(p),products.filter(x=>x.status==='published').map(x=>x.id));
  await p.reload();await p.locator('#app:not(.hidden)').waitFor({state:'visible'});await p.waitForFunction(y=>Math.abs(scrollY-y)<3,before.scroll);assert.equal(await p.locator('#productSearch').inputValue(),'жакет');assert.equal(await p.locator('#productStatus').inputValue(),'published');
+ assert.equal(await p.locator('#productBrandFilter').inputValue(),'gina tricot');
  const link=p.locator('#productsTable a.product-edit-link').nth(5);await link.scrollIntoViewIfNeeded();const listScroll=await p.evaluate(()=>scrollY),newId=await link.getAttribute('data-product-id');
  // A real link exposes browser context-menu/new-tab actions. Verify modifier
  // clicks are not hijacked, then open its exact URL in an instrumented tab.
@@ -67,6 +75,15 @@ const rows=p=>p.locator('#productsTable tbody tr').evaluateAll(els=>els.map(el=>
  await other.goto(base+'/admin/admin.html?page=productForm&productId=does-not-exist');await other.locator('#app:not(.hidden)').waitFor({state:'visible'});assert.equal(await other.locator('#products.active').count(),1,'missing deep link silently opened another product');
  await p.setViewportSize({width:390,height:844});await reset(p);assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);for(const control of await p.locator('#products .products-controlbar>select,#productExtraFilters summary').all()){const box=await control.boundingBox();assert.ok(box.x>=0&&box.x+box.width<=390.5)}
  mkdirSync('test-results/admin-products-ux',{recursive:true});await p.evaluate(()=>scrollTo(0,0));await p.screenshot({path:'test-results/admin-products-ux/mobile.png'});await p.setViewportSize({width:1560,height:1000});await p.screenshot({path:'test-results/admin-products-ux/desktop.png'});const bar=await p.locator('#products .products-controlbar').evaluate(el=>[...el.children].map(c=>c.getBoundingClientRect().top));assert.ok(bar.every(y=>Math.abs(y-bar[0])<2),'desktop toolbar wraps');await extra(p);await p.screenshot({path:'test-results/admin-products-ux/desktop-filters.png'});await closeExtra(p);
- assert.deepEqual(f.errors,[]);assert.equal(f.calls.filter(c=>!['select'].includes(c.op)).length,0);console.log('PASS admin UX: no empty first paint or menu reload; single-row category/subcategory/status toolbar, combined size/measurement/season filters, tokens/IDs; refetch/reload/back preserve context; native links/modifier clicks and separate editor tabs use exact IDs; invalid deep links fail safely; mobile fit; no real writes');
+ for(const width of [1366,390]){
+  await p.setViewportSize({width,height:768});await p.evaluate(()=>scrollTo(0,0));await extra(p);
+  await p.waitForFunction(()=>document.querySelector('.product-extra-panel').style.maxHeight);
+  const controls=await p.locator('#productCategoryFilter,#productStatus,#productExtraFilters summary,#productBrandFilter').evaluateAll(els=>els.map(el=>{const s=getComputedStyle(el);return {height:el.getBoundingClientRect().height,border:s.border,background:s.backgroundColor,arrow:s.backgroundImage}}));
+  assert.ok(controls.every(x=>x.height===48&&x.border===controls[0].border&&x.background===controls[0].background&&x.arrow===controls[0].arrow),'filter styles differ');
+  const panel=await p.locator('.product-extra-panel').boundingBox();assert.ok(panel.x>=0&&panel.x+panel.width<=width+1&&panel.y>=0&&panel.y+panel.height<=768,'filter panel leaves viewport');
+  await p.screenshot({path:'test-results/admin-products-ux/polish-'+width+'.png'});await closeExtra(p);
+ }
+ await p.evaluate(()=>goPage('orders'));assert.equal(await p.locator('#orders .orders-caption-v135').count(),0);assert.ok(await p.locator('#ordersCount').evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=14));
+ assert.deepEqual(f.errors,[]);assert.equal(f.calls.filter(c=>!['select'].includes(c.op)).length,0);console.log('PASS admin UX: no empty first paint/reload; unified filter styling and readable counts; combined brand/size/measurement/season filters, tokens/IDs; refetch/reload/back preserve context; native links and separate editor tabs; delayed measurement frames cannot override navigation scroll; mobile panel bounds; no real writes');
  }finally{release();await f.browser.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

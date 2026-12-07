@@ -1,6 +1,7 @@
 # Admin product navigation and filters
 
-Implemented in `codex/unified-manual-orders`; production data/schema are unchanged.
+Navigation/filter behavior is maintained in the admin frontend. The current
+`codex/admin-filter-polish` changes require no database or notification updates.
 
 The admin menu retains native links and modifier clicks, while a plain click
 changes sections in the same document. A later constructor wrapper no longer
@@ -14,7 +15,14 @@ Product search matches all entered tokens, regardless of order, against name,
 brand, full ID, slug, category/subcategory, size, season, color and material.
 The desktop toolbar has one row: search, grouped categories/subcategories, status,
 and an additional-filters disclosure. Size (including a specific saved size),
-measurement presence and season combine independently inside that disclosure.
+measurement presence, season and brand combine independently inside that disclosure.
+Brands are populated from saved products, with normalized matching and one option
+per brand. Brand selection participates in reset, history, refetch and per-tab
+restoration. All filter fields and the disclosure share dimensions, colors and
+chevrons. The panel scrolls within the available viewport, opening above its
+trigger when necessary. Product and order counts use larger, contrasting text;
+the product count sits beside the assortment heading. Redundant editing/order
+instructions are removed.
 Blank/null/whitespace and common size placeholders are missing, while `One Size`
 remains valid. Measurement presence follows the shared legacy/structured renderer
 (including zero and the showLegacy flag). A small disclosure count shows active
