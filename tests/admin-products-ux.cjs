@@ -36,7 +36,17 @@ const rows=p=>p.locator('#productsTable tbody tr').evaluateAll(els=>els.map(el=>
  await p.evaluate(()=>scrollTo(0,1050));await p.waitForFunction(()=>scrollY>900);
  const edit=p.locator('#productsTable a.product-edit-link').nth(14);await edit.scrollIntoViewIfNeeded();const before=await p.evaluate(()=>({scroll:scrollY,href:location.href})),productId=await edit.getAttribute('data-product-id');
  const href=await edit.getAttribute('href');assert.equal(new URL(href,base).searchParams.get('productId'),productId);
- await p.evaluate(()=>document.addEventListener('click',()=>window.__productClickScroll=scrollY,{capture:true,once:true}));await edit.click();before.scroll=await p.evaluate(()=>window.__productClickScroll);await p.locator('#productForm.active').waitFor();assert.equal(await p.locator('#pName').inputValue(),products.find(x=>x.id===productId).name);assert.equal(new URL(p.url()).searchParams.get('productId'),productId);assert.equal(await p.evaluate(()=>scrollY),0);
+ // Delay measurement-render frames until after navigation, reproducing a busy
+ // browser where an old list scroll could otherwise overwrite the editor's top.
+ await p.evaluate(()=>{
+  const editor=window.VHMeasurementEditor,originals={},pending=[];
+  for(const method of ['load','suggest']){originals[method]=editor[method];editor[method]=function(...args){const raf=window.requestAnimationFrame;window.requestAnimationFrame=callback=>{pending.push(callback);return 0};try{return originals[method].apply(this,args)}finally{window.requestAnimationFrame=raf}}}
+  window.__flushMeasurementFrames=()=>{Object.assign(editor,originals);for(const callback of pending)callback(performance.now())};
+  document.addEventListener('click',()=>window.__productClickScroll=scrollY,{capture:true,once:true});
+ });
+ await edit.click();before.scroll=await p.evaluate(()=>window.__productClickScroll);await p.locator('#productForm.active').waitFor();
+ await p.evaluate(async()=>{window.__flushMeasurementFrames();await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))});
+ assert.equal(await p.locator('#pName').inputValue(),products.find(x=>x.id===productId).name);assert.equal(new URL(p.url()).searchParams.get('productId'),productId);assert.equal(await p.evaluate(()=>scrollY),0);
  await p.goBack();await p.locator('#products.active').waitFor();await p.waitForFunction(y=>Math.abs(scrollY-y)<3,before.scroll);assert.equal(p.url(),before.href);assert.equal(await p.locator('#productSearch').inputValue(),'жакет');assert.equal(await p.locator('#productStatus').inputValue(),'published');assert.equal(await p.locator('#productCategoryFilter').inputValue(),'admin-category');
  // Refetching after a save must use current filters, not render all products.
  await p.evaluate(()=>loadProducts());assert.deepEqual(await rows(p),products.filter(x=>x.status==='published').map(x=>x.id));
