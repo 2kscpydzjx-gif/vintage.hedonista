@@ -1,0 +1,49 @@
+const assert=require('node:assert/strict');
+const {fixture}=require('./cms-browser-fixture.cjs');
+const {seedAdmin,base}=require('./admin-fixture.cjs');
+const {mkdirSync}=require('node:fs');
+const products=Array.from({length:100},(_,i)=>({id:'piece-'+String(i).padStart(3,'0'),name:'Вінтажний жакет '+i,brand:i%2?'Marc Cain':'Gina Tricot',slug:'jacket-'+i,price:1000+i*10,stock:1,status:['published','reserved','sold','draft'][i%4],size:[null,'M','   ','—','One Size','S'][i%6],season:i%2?'Зима':'Демісезон',category_id:'admin-category',categories:{id:'admin-category',name:'Жакети'},product_images:[],cover_image:base+'/assets/test-upload.png',created_at:'2026-12-07'}));
+const rows=p=>p.locator('#productsTable tbody tr').evaluateAll(els=>els.map(el=>el.dataset.productId));
+(async()=>{
+ let release;const gate=new Promise(r=>release=r);
+ const f=await fixture({reducedMotion:'reduce',queryHandler:async input=>{if(input.table==='products'&&input.op==='select')await gate}});
+ try{
+ await seedAdmin(f);f.data('products',products);
+ await f.context.addInitScript(()=>{window.__startup=[];function frame(){const app=document.getElementById('app');if(app&&getComputedStyle(app).display!=='none')window.__startup.push({rows:document.querySelectorAll('#productsTable tbody tr').length,initial:document.documentElement.hasAttribute('data-initial-admin-page')});if(!window.__stopStartup)requestAnimationFrame(frame)}requestAnimationFrame(frame)});
+ const p=await f.context.newPage();await p.goto(base+'/admin/admin.html?page=products');await p.waitForFunction(()=>document.querySelector('#productsTable'));
+ assert.equal(await p.locator('#app').isVisible(),false,'partially loaded template was shown');assert.equal(await p.locator('#loading').isVisible(),true);
+ release();await p.locator('#app:not(.hidden)').waitFor({state:'visible'});await p.waitForFunction(()=>window.__startup.length>1);const frames=await p.evaluate(()=>{window.__stopStartup=true;return window.__startup});assert.ok(frames.every(x=>x.rows===100&&!x.initial),'first visible frames had empty products or unsettled page');
+ assert.equal(await p.locator('#productsTable a.product-edit-link').count(),100);
+ await p.evaluate(()=>window.__navigationSentinel='same-document');await p.locator('#sidebar [data-page=categories]').click();await p.locator('#categories.active').waitFor();await p.locator('#sidebar [data-page=products]').click();await p.locator('#products.active').waitFor();assert.equal(await p.evaluate(()=>window.__navigationSentinel),'same-document','menu navigation reloaded the document');
+ for(const status of ['published','reserved','sold']){await p.locator('[data-product-status="'+status+'"]').click();assert.deepEqual(await rows(p),products.filter(x=>x.status===status).map(x=>x.id))}
+ await p.locator('#productFiltersReset').click();await p.locator('#productMissingSizeQuick').click();const missing=x=>!x.size||!String(x.size).trim()||x.size==='—';assert.deepEqual(await rows(p),products.filter(missing).map(x=>x.id));
+ await p.locator('[data-product-status=published]').click();assert.deepEqual(await rows(p),products.filter(x=>x.status==='published'&&missing(x)).map(x=>x.id));
+ await p.locator('#productFiltersReset').click();await p.locator('#productSearch').fill('CAIN ЖАКЕТ');assert.deepEqual(await rows(p),products.filter(x=>x.brand==='Marc Cain').map(x=>x.id));await p.locator('#productSearch').fill('piece-027');assert.deepEqual(await rows(p),['piece-027']);
+ await p.locator('#productFiltersReset').click();await p.locator('[data-product-status=published]').click();await p.locator('#productSearch').fill('жакет');await p.locator('#productCategoryFilter').selectOption('admin-category');
+ await p.evaluate(()=>scrollTo(0,1050));await p.waitForFunction(()=>scrollY>900);
+ const edit=p.locator('#productsTable a.product-edit-link').nth(9);await edit.scrollIntoViewIfNeeded();const before=await p.evaluate(()=>({scroll:scrollY,href:location.href})),productId=await edit.getAttribute('data-product-id');
+ const href=await edit.getAttribute('href');assert.equal(new URL(href,base).searchParams.get('productId'),productId);
+ await edit.click();await p.locator('#productForm.active').waitFor();assert.equal(await p.locator('#pName').inputValue(),products.find(x=>x.id===productId).name);assert.equal(new URL(p.url()).searchParams.get('productId'),productId);assert.equal(await p.evaluate(()=>scrollY),0);
+ await p.goBack();await p.locator('#products.active').waitFor();await p.waitForFunction(y=>Math.abs(scrollY-y)<3,before.scroll);assert.equal(p.url(),before.href);assert.equal(await p.locator('#productSearch').inputValue(),'жакет');assert.equal(await p.locator('#productStatus').inputValue(),'published');assert.equal(await p.locator('#productCategoryFilter').inputValue(),'admin-category');
+ // Refetching after a save must use current filters, not render all products.
+ await p.evaluate(()=>loadProducts());assert.deepEqual(await rows(p),products.filter(x=>x.status==='published').map(x=>x.id));
+ await p.reload();await p.locator('#app:not(.hidden)').waitFor({state:'visible'});await p.waitForFunction(y=>Math.abs(scrollY-y)<3,before.scroll);assert.equal(await p.locator('#productSearch').inputValue(),'жакет');assert.equal(await p.locator('#productStatus').inputValue(),'published');
+ const link=p.locator('#productsTable a.product-edit-link').nth(5);await link.scrollIntoViewIfNeeded();const listScroll=await p.evaluate(()=>scrollY),newId=await link.getAttribute('data-product-id');
+ // A real link exposes browser context-menu/new-tab actions. Verify modifier
+ // clicks are not hijacked, then open its exact URL in an instrumented tab.
+ const target=await link.getAttribute('href');
+ assert.equal(await link.evaluate(el=>{
+  let prevented;window.addEventListener('click',e=>{prevented=e.defaultPrevented;e.preventDefault()},{once:true});
+  el.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,ctrlKey:true,button:0}));return prevented;
+ }),false,'Ctrl-click was intercepted by the app');
+ const tab=await f.context.newPage();await tab.goto(new URL(target,base).href);await tab.locator('#app:not(.hidden)').waitFor({state:'visible'});assert.equal(await tab.locator('#pName').inputValue(),products.find(x=>x.id===newId).name);assert.equal(await p.evaluate(()=>scrollY),listScroll,'new tab moved original list');
+ await tab.reload();await tab.locator('#app:not(.hidden)').waitFor({state:'visible'});assert.equal(new URL(tab.url()).searchParams.get('productId'),newId);assert.equal(await tab.locator('#pName').inputValue(),products.find(x=>x.id===newId).name);
+ // A second editor URL must never fall back to another tab's cached product.
+ const other=await f.context.newPage();await other.goto(base+'/admin/admin.html?page=productForm&productId=piece-011');await other.locator('#app:not(.hidden)').waitFor({state:'visible'});assert.equal(await other.locator('#pName').inputValue(),products[11].name);await tab.reload();await tab.locator('#app:not(.hidden)').waitFor({state:'visible'});assert.equal(await tab.locator('#pName').inputValue(),products.find(x=>x.id===newId).name);
+ await tab.locator('.product-back-btn').first().click();await tab.locator('#products.active').waitFor();assert.equal(await p.locator('#productStatus').inputValue(),'published');assert.equal(await p.evaluate(()=>scrollY),listScroll,'another tab changed the original list context');
+ await other.goto(base+'/admin/admin.html?page=productForm&productId=does-not-exist');await other.locator('#app:not(.hidden)').waitFor({state:'visible'});assert.equal(await other.locator('#products.active').count(),1,'missing deep link silently opened another product');
+ await p.setViewportSize({width:390,height:844});await p.locator('#productFiltersReset').scrollIntoViewIfNeeded();await p.locator('#productFiltersReset').click();assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);for(const control of await p.locator('#products .products-controlbar select,#products .product-quick-filters button').all()){const box=await control.boundingBox();assert.ok(box.x>=0&&box.x+box.width<=390.5)}
+ mkdirSync('/workspace/reports/admin-products-ux',{recursive:true});await p.evaluate(()=>scrollTo(0,0));await p.screenshot({path:'/workspace/reports/admin-products-ux/mobile.png'});await p.setViewportSize({width:1560,height:1000});await p.screenshot({path:'/workspace/reports/admin-products-ux/desktop.png'});
+ assert.deepEqual(f.errors,[]);assert.equal(f.calls.filter(c=>!['select'].includes(c.op)).length,0);console.log('PASS admin UX: no empty first paint or menu reload; inventory/missing-size/token/ID filters; refetch/reload/back preserve context; native links/modifier clicks and separate editor tabs use exact IDs; invalid deep links fail safely; mobile fit; no real writes');
+ }finally{release();await f.browser.close()}
+})().catch(e=>{console.error(e);process.exit(1)});

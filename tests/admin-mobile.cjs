@@ -17,7 +17,7 @@ const within=async(locator,width)=>{const r=await locator.boundingBox();assert.o
    if(width<=1199){const small=geometry.controls.filter(r=>!['checkbox','radio','color','range','file'].includes(r.type)&&r.height>0&&r.height<43.5);assert.deepEqual(small,[],'small touch targets '+id+' '+width);const fonts=geometry.controls.filter(r=>['INPUT','SELECT','TEXTAREA'].includes(r.tag)&&!['checkbox','radio','color','range'].includes(r.type)&&r.font<16);assert.deepEqual(fonts,[],'zoom-prone inputs '+id+' '+width)}
    if(width===390&&['products','productForm','orders','newsForm'].includes(id))await p.screenshot({path:'test-results/admin-mobile/'+id+'.png'});
   }
-  await open(p,'products');const edit=p.locator('#productsTable button.small-action').first();await within(edit,width);await edit.click();await p.locator('#productForm.active').waitFor();assert.equal(await p.locator('#pName').inputValue(),product.name);
+  await open(p,'products');const edit=p.locator('#productsTable a.product-edit-link').first();await within(edit,width);await edit.click();await p.locator('#productForm.active').waitFor();assert.equal(await p.locator('#pName').inputValue(),product.name);
   await p.waitForFunction(()=>document.querySelectorAll('#productGallery .admin-product-photo').length===3);
   await settle(p);await expand(p);
   for(const button of await p.locator('#productGallery button').all())await within(button,width);

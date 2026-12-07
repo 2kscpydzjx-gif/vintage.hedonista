@@ -213,6 +213,7 @@ jobs:
           node tests/article-editor.cjs
           node tests/article-photo-rows.cjs
           node tests/admin-mobile.cjs
+          node tests/admin-products-ux.cjs
           node tests/product-measurements.cjs
           node tests/legacy-measurement-display.cjs
           node tests/measurement-persistence.cjs
