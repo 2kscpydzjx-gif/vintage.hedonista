@@ -248,7 +248,7 @@ function initAccountHeaderAdmin(){
 
 // Keep product-list context per tab; editor identity lives in the shareable URL.
 const VH_PRODUCT_VIEW_KEY='vh-admin-products-view-v1';
-const VH_PRODUCT_FILTERS=['productSearch','productCategoryFilter','productSeasonFilter','productStatus','productSizeFilter','productMeasurementsFilter'];
+const VH_PRODUCT_FILTERS=['productSearch','productCategoryFilter','productSeasonFilter','productStatus','productSizeFilter','productMeasurementsFilter','productBrandFilter'];
 let VH_PRODUCTS_READY=false,VH_CATEGORIES_READY=false,VH_PRODUCT_OPEN_VERSION=0,VH_ADMIN_NAV_VERSION=0;
 let productView={filters:{},scroll:0};
 try{const saved=JSON.parse(sessionStorage.getItem(VH_PRODUCT_VIEW_KEY)||'null');if(saved&&typeof saved==='object')productView={filters:saved.filters||{},scroll:Math.max(0,Number(saved.scroll)||0)}}catch{}
@@ -995,7 +995,7 @@ async function loadProducts(){
  const {data,error}=await sb.from('products').select('*,categories(name),subcategories(name),product_images(*)').order('created_at',{ascending:false});
  if(error){console.error(error);return}
  products=(data||[]).map(p=>({...p,product_images:(p.product_images||[]).sort((a,b)=>(a.sort_order||0)-(b.sort_order||0))}));
- VH_PRODUCTS_READY=true;renderProductSizeFilter();applyProductFilters();renderRecentProducts();$('statProducts').textContent=products.filter(p=>p.status==='published').length;
+ VH_PRODUCTS_READY=true;renderProductSizeFilter();renderProductBrandFilter();applyProductFilters();renderRecentProducts();$('statProducts').textContent=products.filter(p=>p.status==='published').length;
  renderRelatedProductsV197()
 }
 function row(p,edit=true){return `<tr data-product-id="${esc(p.id)}"><td><div class="product-cell">${p.cover_image?`<img class="thumb" src="${esc(p.cover_image)}" alt="" width="54" height="54" loading="lazy" decoding="async">`:`<div class="thumb"></div>`}<div><div class="pname">${esc(p.name)}</div><div class="pid">${esc(p.brand||'')} · ID: ${esc(String(p.id).slice(0,8))}</div></div></div></td><td>${esc(p.categories?.name||'—')}</td><td>${money(p.price)}</td>${edit?`<td class="product-size-cell ${hasProductSize(p)?'':'is-missing'}">${esc(hasProductSize(p)?p.size:'Без розміру')}</td>`:''}<td><span class="status ${esc(p.status)}">${productInventoryName(p.status)}</span></td><td>${fmtDate(p.created_at)}</td>${edit?`<td><a class="btn small-action product-edit-link" href="${esc(adminPageHref('productForm',p.id))}" data-product-id="${esc(p.id)}">Редагувати</a></td>`:''}</tr>`}
@@ -1452,6 +1452,13 @@ function renderProductSizeFilter(){
  select.innerHTML='<option value="">Усі розміри</option><option value="missing">Без розміру</option><option value="filled">Розмір вказаний</option>'+(sizes.size?`<optgroup label="Розміри">${[...sizes].sort((a,b)=>a[0].localeCompare(b[0],'uk',{numeric:true})).map(([value,label])=>`<option value="value:${esc(value)}">${esc(label)}</option>`).join('')}</optgroup>`:'');
  if([...select.options].some(o=>o.value===current))select.value=current;
 }
+function renderProductBrandFilter(){
+ const select=$('productBrandFilter');if(!select)return;
+ const current=select.value,brands=new Map();
+ for(const p of products){const value=productSearchText(p.brand);if(value&&!brands.has(value))brands.set(value,String(p.brand).trim().replace(/\s+/g,' '))}
+ select.innerHTML='<option value="">Усі бренди</option>'+[...brands].sort((a,b)=>a[1].localeCompare(b[1],'uk',{numeric:true})).map(([value,label])=>`<option value="${esc(value)}">${esc(label)}</option>`).join('');
+ if([...select.options].some(o=>o.value===current))select.value=current;
+}
 function hasProductMeasurements(p){
  const filled=value=>!['','-','—','–','n/a'].includes(productSearchText(value));
  const legacy=window.VHMeasurements?.legacy(p).some(field=>filled(field.value))||false;
@@ -1461,15 +1468,16 @@ function hasProductMeasurements(p){
 function applyProductFilters(){
  const tokens=productSearchText($('productSearch')?.value).split(' ').filter(Boolean);
  const status=$('productStatus')?.value||'',category=$('productCategoryFilter')?.value||'',season=$('productSeasonFilter')?.value||'',size=$('productSizeFilter')?.value||'',measurements=$('productMeasurementsFilter')?.value||'';
+ const brand=$('productBrandFilter')?.value||'';
  const list=products.filter(p=>{
   const hay=productSearchText([p.id,p.name,p.brand,p.slug,p.categories?.name,p.subcategories?.name,p.size,p.season,p.color,p.material].filter(Boolean).join(' '));
-  return tokens.every(token=>hay.includes(token))&&(!status||p.status===status)
+  return tokens.every(token=>hay.includes(token))&&(!status||p.status===status)&&(!brand||productSearchText(p.brand)===brand)
    &&(!category||(category.startsWith('sub:')?String(p.subcategory_id||'')===category.slice(4):String(p.category_id||p.categories?.id||'')===category))&&(!season||p.season===season)
    &&(!size||(size==='missing'?!hasProductSize(p):size==='filled'?hasProductSize(p):productSearchText(p.size)===size.slice(6)))
    &&(!measurements||(measurements==='missing'?!hasProductMeasurements(p):hasProductMeasurements(p)));
  });
  renderProducts(list);
- const count=[size,measurements,season].filter(Boolean).length,badge=$('productExtraFilterCount');
+ const count=[size,measurements,season,brand].filter(Boolean).length,badge=$('productExtraFilterCount');
  if(badge){badge.textContent=String(count);badge.hidden=!count}
 
 }
@@ -1480,6 +1488,18 @@ function productFilterChanged(){
 }
 for(const id of VH_PRODUCT_FILTERS)$(id)?.addEventListener(id==='productSearch'?'input':'change',productFilterChanged);
 $('productFiltersReset')?.addEventListener('click',()=>{for(const id of VH_PRODUCT_FILTERS)$(id).value='';productFilterChanged()});
+function fitProductExtraFilters(){
+ const extra=$('productExtraFilters');if(!extra?.open)return;
+ const box=extra.querySelector('summary').getBoundingClientRect(),viewport=window.visualViewport;
+ const top=(viewport?.offsetTop||0)+12,bottom=(viewport?.offsetTop||0)+(viewport?.height||innerHeight)-12-(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--vh-preview-notice-clearance'))||0);
+ const below=bottom-box.bottom-6,above=box.top-top-6,up=below<240&&above>below;
+ extra.toggleAttribute('data-open-up',up);
+ extra.querySelector('.product-extra-panel').style.maxHeight=Math.max(80,up?above:below)+'px';
+}
+$('productExtraFilters')?.addEventListener('toggle',fitProductExtraFilters);
+window.addEventListener('resize',fitProductExtraFilters,{passive:true});
+window.addEventListener('scroll',fitProductExtraFilters,{passive:true});
+window.visualViewport?.addEventListener('resize',fitProductExtraFilters,{passive:true});
 document.addEventListener('click',event=>{const extra=$('productExtraFilters');if(extra?.open&&!extra.contains(event.target))extra.open=false});
 $('productExtraFilters')?.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();$('productExtraFilters').open=false;$('productExtraFilters').querySelector('summary').focus()}});
 
