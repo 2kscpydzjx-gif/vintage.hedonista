@@ -3040,19 +3040,7 @@ async function initAccountPage(){
   const last=p.last_name||user.user_metadata?.last_name||String(p.full_name||user.user_metadata?.full_name||'').split(' ').slice(1).join(' ')||'';
   const display=[first,last].filter(Boolean).join(' ')||user.email||'Клієнт';
 
-  const renderOrders=(items)=>items.length?items.map(o=>{
-    const product=o.products||{};
-    const img=product.cover_image||'';
-    return `<a class="vh128-order-card" href="${product.slug?vhProductHref(product):'#'}">
-      <div class="vh128-order-thumb">${img?`<img src="${img}"${window.VHImageVariants?.attributes(img)||''} alt="" loading="lazy" decoding="async" fetchpriority="low">`:'<span></span>'}</div>
-      <div class="vh128-order-copy">
-        <small>${vhAccountDate(o.created_at)} · #${vhEscape(String(o.id||'').slice(-6))}</small>
-        <b>${vhEscape(o.product_name||product.name||'Товар')}</b>
-        <em>${vhMoney(o.amount)}</em>
-      </div>
-      <strong class="vh128-order-status status-${o.status}">${vhAccountStatusName(o.status)}</strong>
-    </a>`
-  }).join(''):`<div class="vh124-empty">Замовлень ще немає.</div>`;
+  const renderOrders=(items)=>items.length?items.map(o=>vhAccountOrder(o,'account')).join(''):`<div class="vh124-empty">Замовлень ще немає.</div>`;
 
   const favCards=favorites.length?favorites.map(f=>{
     const x=f.products||{};
@@ -3149,10 +3137,16 @@ window.vhSignOutFromAccount=async()=>{await sb.auth.signOut();location.href='ind
 async function vhLoadAccountData(user){
  const [profileRes,ordersRes,favoritesRes]=await Promise.all([
    sb.from('customer_profiles').select('*').eq('id',user.id).maybeSingle(),
-   sb.from('orders').select('*,products(id,name,slug,cover_image,brand)').eq('user_id',user.id).order('created_at',{ascending:false}),
+   sb.from('orders').select('*,products(id,name,slug,cover_image,brand),order_items(product_id,product_name,unit_price,products(id,name,slug,cover_image))').eq('user_id',user.id).order('created_at',{ascending:false}),
    sb.from('customer_favorites').select('product_id,created_at,products(id,name,slug,brand,price,cover_image,status)').eq('user_id',user.id).order('created_at',{ascending:false})
  ]);
  return {profile:profileRes.data||{},orders:ordersRes.data||[],favorites:favoritesRes.data||[]}
+}
+
+function vhAccountOrder(o,layout='modern'){
+ const cls=layout==='account'?{card:'vh128-order-card',thumb:'vh128-order-thumb',copy:'vh128-order-copy',status:'vh128-order-status'}:{card:'vh-account-order',thumb:'vh-account-order-placeholder',copy:'vh-account-order-main',status:'vh-account-status'};
+ const items=o.order_items?.length?o.order_items:(o.product_id?[{product_id:o.product_id,product_name:o.product_name||o.products?.name,unit_price:o.amount,products:o.products}]:[]);
+ return `<article class="${cls.card}"><span class="${cls.thumb}" aria-label="Посилка · ${items.length} товарів" style="display:grid;place-items:center"><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" aria-hidden="true"><path d="m5 9 11-6 11 6v14l-11 6-11-6V9Z M5 9l11 6 11-6 M16 15v14 M10 6l11 6v6"/></svg></span><span class="${cls.copy}"><small>${vhAccountDate(o.created_at)} · #${o.order_number||String(o.id).slice(0,6)}</small><b>${vhEscape(o.product_name||o.products?.name||'Замовлення')}</b>${items.map(i=>`<small>${i.products?.slug?`<a href="${vhProductHref(i.products)}">${vhEscape(i.product_name)}</a>`:vhEscape(i.product_name)} · ${vhMoney(i.unit_price)}</small>`).join('')}<em>${vhMoney(o.amount)}</em></span><strong class="${cls.status} status-${o.status}">${vhAccountStatusName(o.status)}</strong></article>`;
 }
 
 function vhAccountDashboard(user,data){
@@ -3187,7 +3181,7 @@ function vhAccountDashboard(user,data){
      </div>
      <button class="vh-primary-btn compact" type="button" onclick="vhSaveAccountProfile('contacts')">ЗБЕРЕГТИ КОНТАКТИ</button>
    </div>
-   <div class="vh-account-view" data-vh-account-view="orders"><div class="vh-account-section-head"><b>МОЇ ЗАМОВЛЕННЯ</b><span>Статус змінюється після обробки в адмінці.</span></div><div class="vh-account-orders">${orders.length?orders.map(o=>`<a class="vh-account-order" href="${o.products?.slug?vhProductHref(o.products):'#'}">${o.products?.cover_image?`<img src="${o.products.cover_image}"${window.VHImageVariants?.attributes(o.products.cover_image)||''} alt="" loading="lazy" decoding="async" fetchpriority="low">`:'<span class="vh-account-order-placeholder"></span>'}<span class="vh-account-order-main"><small>${vhAccountDate(o.created_at)} · #${o.order_number||String(o.id).slice(0,6)}</small><b>${vhEscape(o.product_name||o.products?.name||'Товар')}</b><em>${vhMoney(o.amount)}</em></span><strong class="vh-account-status status-${o.status}">${vhAccountStatusName(o.status)}</strong></a>`).join(''):'<div class="vh-account-empty">У вас ще немає замовлень.<a href="catalog.html">ПЕРЕЙТИ ДО КАТАЛОГУ →</a></div>'}</div></div>
+   <div class="vh-account-view" data-vh-account-view="orders"><div class="vh-account-section-head"><b>МОЇ ЗАМОВЛЕННЯ</b><span>Статус змінюється після обробки в адмінці.</span></div><div class="vh-account-orders">${orders.length?orders.map(vhAccountOrder).join(''):'<div class="vh-account-empty">У вас ще немає замовлень.<a href="catalog.html">ПЕРЕЙТИ ДО КАТАЛОГУ →</a></div>'}</div></div>
    <div class="vh-account-view" data-vh-account-view="favorites"><div class="vh-account-section-head"><b>МОЇ ВПОДОБАННЯ</b><span>Збережені речі вашого акаунта.</span></div><div class="vh-account-favorites">${favorites.length?favorites.map(f=>{const x=f.products||{};return `<a class="vh-account-favorite" href="${vhProductHref(x)}">${x.cover_image?`<img src="${x.cover_image}"${window.VHImageVariants?.attributes(x.cover_image)||''} alt="" loading="lazy" decoding="async" fetchpriority="low">`:'<span class="vh-account-favorite-placeholder"></span>'}<span><small>${vhEscape(x.brand||'VINTAZHKA')}</small><b>${vhEscape(x.name||'Товар')}</b><strong>${vhMoney(x.price)}</strong></span></a>`}).join(''):'<div class="vh-account-empty">Ви ще нічого не зберегли.<a href="catalog.html">ПЕРЕЙТИ ДО КАТАЛОГУ →</a></div>'}</div></div>
  </div>`
 }

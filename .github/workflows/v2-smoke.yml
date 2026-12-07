@@ -117,6 +117,8 @@ jobs:
           node tests/order-email-security.mjs
           node tests/order-email-version.mjs
           node tests/order-mail-pipeline.mjs
+          node tests/unified-orders-db.mjs
+          node tests/unified-orders-mail.mjs
           node --check capsules-front.js
           node --check admin/admin.js
           node --check admin/vh-rich-editor.js
@@ -185,6 +187,9 @@ jobs:
           node tests/store-clarity.cjs
           node tests/brand-mobile.cjs
           node tests/capsule-orders.cjs
+          node tests/unified-orders-browser.mjs
+          node tests/unified-orders-telegram.mjs
+          node tests/unified-orders-account.cjs
           node tests/home-presentation.cjs
           node tests/home-single-hero.cjs
           node tests/home-single-hero-motion.cjs
@@ -209,6 +214,7 @@ jobs:
           node tests/article-editor.cjs
           node tests/article-photo-rows.cjs
           node tests/admin-mobile.cjs
+          node tests/admin-products-ux.cjs
           node tests/product-measurements.cjs
           node tests/legacy-measurement-display.cjs
           node tests/measurement-persistence.cjs
@@ -226,5 +232,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: admin-mobile-screenshots
-          path: test-results/admin-mobile/
+          path: |
+            test-results/admin-mobile/
+            test-results/admin-products-ux/
+            test-results/unified-orders/
           if-no-files-found: ignore

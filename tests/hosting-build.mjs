@@ -16,6 +16,8 @@ assert.doesNotMatch(read('index.html'),/src="analytics\.js/,'analytics injected 
 for(const file of ['index.html','catalog.html','checkout.html','product.html','admin/cms-builder.html'])assert.match(read(file),/<meta name="robots" content="noindex,nofollow,noarchive">/);
 assert.ok(read('config.js').includes(domain));assert.ok(!read('sitemap.xml').includes(legacy));
 console.log(build(false,true).trim());
+assert.doesNotMatch(read('admin/admin.html'),/vh-isolated-order-demo|Synthetic data in this browser/,'demo SDK leaked into production');
+assert.equal(existsSync(join(root,'dist/tests/order-preview-sdk.js')),false);
 assert.match(read('google-merchant.xml'),/<rss version="2.0" xmlns:g="http:\/\/base.google.com\/ns\/1.0">/);
 assert.match(read('google-merchant.xml'),/<g:link>https:\/\/vintazhka.com.ua\/product\//);
 assert.doesNotMatch(read('google-merchant.xml'),/sb_publishable_|service_role/);
@@ -48,7 +50,12 @@ for(const file of walk(join(root,'dist')).filter(file=>/\.(html|js|json|xml|txt)
  assert.deepEqual(headings(content),headings(source).map(brand.text));
 }
 for(const script of ['scripts/audit-seo.mjs','scripts/audit-internal-links.mjs'])console.log(execFileSync(process.execPath,[script,'--root=dist'],{cwd:root,encoding:'utf8'}).trim());
+console.log(execFileSync(process.execPath,['scripts/build-hosting.mjs','--cloudflare-test'],{cwd:root,env:{...process.env,SITE_BASE_URL:''},encoding:'utf8'}).trim());
+assert.match(read('admin/admin.html'),/vh-isolated-order-demo-v1/,'isolated order demo missing in Cloudflare preview');
+assert.match(read('admin/admin.html'),/readOnlyData/);
+assert.doesNotMatch(read('index.html'),/vh-isolated-order-demo-v1/,'admin demo injected into storefront');
 console.log(build(false).trim());
+assert.doesNotMatch(read('admin/admin.html'),/vh-isolated-order-demo-v1/,'demo SDK leaked into default production build');
 assert.doesNotMatch(read('index.html'),/noindex/);assert.match(read('account.html'),/noindex/);assert.equal(read('robots.txt'),readFileSync(join(root,'robots.txt'),'utf8'));
 for(const excluded of ['.git','node_modules','tests','docs','scripts','supabase','work','package.json','package-lock.json','vercel.json','launch-site.json','SUPABASE_ORDER_PERMISSIONS_V250.sql'])assert.equal(existsSync(join(root,'dist',excluded)),false,excluded+' leaked into public build');
 for(const required of ['brand.js','brand-logo.css','storefront-details.css','privacy.html','assets/documents/privacy-policy-2026-11-01.pdf','assets/vintazhka-logo-original.png','favicon.ico','apple-touch-icon.png','site.webmanifest','admin/site.webmanifest','assets/icons/apple-touch-icon-180.png','assets/icons/favicon-16.png','assets/icons/favicon-32.png','assets/icons/icon-192.png','assets/icons/icon-512.png','checkout-feedback.js','order-delivery.js','admin/cms-builder.js','admin/config.js','image-variants.js','cms-boot.css','product-routes.js'])assert.equal(existsSync(join(root,'dist',required)),true,'missing '+required);

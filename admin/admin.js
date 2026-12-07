@@ -246,6 +246,41 @@ function initAccountHeaderAdmin(){
  }
 }
 
+// Keep product-list context per tab; editor identity lives in the shareable URL.
+const VH_PRODUCT_VIEW_KEY='vh-admin-products-view-v1';
+const VH_PRODUCT_FILTERS=['productSearch','productCategoryFilter','productSeasonFilter','productStatus','productSizeFilter','productMeasurementsFilter'];
+let VH_PRODUCTS_READY=false,VH_CATEGORIES_READY=false,VH_PRODUCT_OPEN_VERSION=0,VH_ADMIN_NAV_VERSION=0;
+let productView={filters:{},scroll:0};
+try{const saved=JSON.parse(sessionStorage.getItem(VH_PRODUCT_VIEW_KEY)||'null');if(saved&&typeof saved==='object')productView={filters:saved.filters||{},scroll:Math.max(0,Number(saved.scroll)||0)}}catch{}
+function persistProductView(){try{sessionStorage.setItem(VH_PRODUCT_VIEW_KEY,JSON.stringify(productView))}catch{}}
+function captureProductView(updateHistory=true){
+ productView={filters:Object.fromEntries(VH_PRODUCT_FILTERS.map(id=>[id,$(id)?.value||''])),scroll:window.scrollY};
+ persistProductView();
+ if(updateHistory&&VH_ADMIN_HISTORY_READY&&window.history.state?.page==='products')window.history.replaceState({...window.history.state,productView:structuredClone(productView)},'',location.href);
+ return structuredClone(productView);
+}
+function restoreProductFilters(view=productView){
+ for(const id of VH_PRODUCT_FILTERS){const input=$(id);if(input)input.value=String(view.filters?.[id]||'')}
+}
+function adminPageHref(page,productId=null){
+ const url=new URL(location.href);url.searchParams.set('page',page);url.searchParams.delete('productId');
+ if(page==='productForm'&&productId)url.searchParams.set('productId',productId);
+ return url.pathname+url.search+url.hash;
+}
+let productScrollTimer=0;
+window.addEventListener('scroll',()=>{
+ if(!VH_ADMIN_HISTORY_READY||!$('products')?.classList.contains('active'))return;
+ clearTimeout(productScrollTimer);
+ productScrollTimer=setTimeout(()=>{if($('products')?.classList.contains('active'))captureProductView()},180);
+},{passive:true});
+window.addEventListener('pagehide',()=>{if(VH_ADMIN_HISTORY_READY&&$('products')?.classList.contains('active'))captureProductView(false)});
+document.addEventListener('click',event=>{
+ const link=event.target.closest('a.product-edit-link');if(!link)return;
+ if($('products')?.classList.contains('active'))captureProductView();
+ if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+ event.preventDefault();editProduct(link.dataset.productId);
+});
+
 async function boot(){
  const {data:{session},error:sessionError}=await sb.auth.getSession();
  if(sessionError){
@@ -270,25 +305,26 @@ async function boot(){
 
  window.VH_ADMIN_USER_ID=session.user.id;
  $('adminName').textContent='Admin';
- $('loading').classList.add('hidden');
- $('app').classList.remove('hidden');
- await loadProducts();
- await loadCategories();
- await Promise.all([loadOrders(),loadCustomers(),loadNews(),loadSettings(),loadHomepageSettings()]);
- await loadCapsulesAdmin();
- await loadMediaLibraryV132();
- initMediaLibraryV132();
- initAccountHeaderAdmin();
+ $('loading').textContent='Завантаження даних адмінки…';
+ const reads=await Promise.allSettled([loadProducts(),loadCategories(),loadOrders(),loadCustomers(),loadNews(),loadSettings(),loadHomepageSettings(),loadCapsulesAdmin(),loadMediaLibraryV132()]);
+ if(!VH_PRODUCTS_READY||!VH_CATEGORIES_READY||reads.some(r=>r.status==='rejected')){
+  $('loading').innerHTML='<div role="alert">Не вдалося завантажити адмінку. <button type="button" class="btn" onclick="location.reload()">СПРОБУВАТИ ЩЕ РАЗ</button></div>';
+  return;
+ }
+ restoreProductFilters();applyProductFilters();
+ initMediaLibraryV132();initAccountHeaderAdmin();
 
  // Restore the same admin section after F5 / browser refresh.
  const savedPage=new URLSearchParams(location.search).get('page')||sessionStorage.getItem(VH_ADMIN_PAGE_KEY)||'dashboard';
  if(savedPage==='productForm'){
-   const editId=localStorage.getItem(VH_ADMIN_EDIT_PRODUCT_KEY);
-   if(editId && products.some(p=>p.id===editId)) editProduct(editId);
+   const params=new URLSearchParams(location.search);
+   const editId=params.has('productId')?params.get('productId'):sessionStorage.getItem(VH_ADMIN_EDIT_PRODUCT_KEY);
+   if(editId && products.some(p=>p.id===editId))await editProduct(editId);
+   else if(params.has('productId')){goPage('products',{remember:false});toast('Товар за цим посиланням не знайдено')}
    else { resetProductForm(); goPage('productForm',{remember:false}); await vhRestoreDraft('productForm') }
  }else if(savedPage==='newsForm'){
    const editId=sessionStorage.getItem('vh-news-form-mode')==='new'?null:localStorage.getItem(VH_ADMIN_EDIT_NEWS_KEY);
-   if(editId && news.some(n=>n.id===editId)) editNews(editId);
+   if(editId && news.some(n=>n.id===editId))await editNews(editId);
    else { resetNewsForm?.(); goPage('newsForm',{remember:false}) }
  }else if(savedPage==='capsuleStyleForm'){
    openStyleEditor(); await vhRestoreDraft('capsuleStyleForm')
@@ -299,8 +335,13 @@ async function boot(){
  }else{
    goPage('dashboard',{remember:false})
  }
+ constructorEnhanceActivePage();
  VH_ADMIN_HISTORY_READY=true;
+ window.history.scrollRestoration='manual';
  document.documentElement.removeAttribute('data-initial-admin-page');
+ $('app').classList.remove('hidden');
+ $('loading').classList.add('hidden');
+ if($('products').classList.contains('active'))window.scrollTo({top:productView.scroll,behavior:'instant'});
 }
 const VH_ADMIN_PAGE_KEY='vh-admin-current-page-v135';
 const VH_ADMIN_EDIT_PRODUCT_KEY='vh-admin-edit-product-v135';
@@ -316,24 +357,31 @@ function adminHistoryState(id){
 }
 
 function goPage(id,{remember=true,history=true}={}){
- document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
- const page=$(id);
- if(page)page.classList.add('active');
+ const previous=document.querySelector('.page.active')?.id;
+ if(VH_ADMIN_HISTORY_READY&&!VH_ADMIN_HISTORY_RESTORING&&previous==='products')captureProductView();
+ VH_ADMIN_NAV_VERSION++;
+ document.querySelectorAll('.page.active').forEach(p=>{if(p.id!==id)p.classList.remove('active')});
+ const page=$(id);if(page&&!page.classList.contains('active'))page.classList.add('active');
  document.querySelectorAll('.nav-item[data-page]').forEach(n=>n.classList.toggle('active',n.dataset.page===id));
  const names={dashboard:'Панель керування',homepage:'Головна сторінка',products:'Товари',productForm:'Товар',categories:'Категорії',orders:'Замовлення',customers:'Клієнти',capsules:'Капсули',capsuleStyleForm:'Стиль',capsuleForm:'Капсула',news:'VINTAZHKA JOURNAL',newsForm:'Стаття',aboutPage:'Про нас',deliveryPage:'Доставка і оплата',contactsPage:'Контакти',media:'Медіатека',settings:'Налаштування'};
  $('pageTitle').textContent=names[id]||'Vintazhka';
  if(remember)sessionStorage.setItem(VH_ADMIN_PAGE_KEY,id);
- if(history!==false){const url=new URL(location.href);url.searchParams.set('page',id);window.history.replaceState(window.history.state,'',url)}
-
- const state=adminHistoryState(id);
- if(!VH_ADMIN_HISTORY_READY || VH_ADMIN_HISTORY_RESTORING || history===false){
-   if(!VH_ADMIN_HISTORY_READY)window.history.replaceState(state,'',window.location.href);
- }else{
-   const current=window.history.state||{};
-   const same=current.vhAdmin===true && current.page===state.page && String(current.productId||'')===String(state.productId||'') && String(current.newsId||'')===String(state.newsId||'');
-   if(!same)window.history.pushState(state,'',window.location.href)
+ if(id==='products'){
+  if(VH_ADMIN_HISTORY_RESTORING&&window.history.state?.productView){productView=structuredClone(window.history.state.productView);persistProductView()}
+  restoreProductFilters();applyProductFilters();
  }
- if(innerWidth<760)$('sidebar').classList.remove('open')
+ const state=adminHistoryState(id);
+ if(id==='products')state.productView=structuredClone(productView);
+ if(history!==false){
+  const url=adminPageHref(id,id==='productForm'?editingProductId:null);
+  const current=window.history.state||{};
+  const same=current.vhAdmin===true&&current.page===state.page&&String(current.productId||'')===String(state.productId||'')&&String(current.newsId||'')===String(state.newsId||'');
+  if(!VH_ADMIN_HISTORY_READY||VH_ADMIN_HISTORY_RESTORING||same)window.history.replaceState(state,'',url);
+  else window.history.pushState(state,'',url);
+ }
+ constructorEnhanceActivePage();
+ if(VH_ADMIN_HISTORY_READY)window.scrollTo({top:id==='products'?productView.scroll:0,behavior:'instant'});
+ if(innerWidth<760)$('sidebar').classList.remove('open');
 }
 
 window.addEventListener('popstate',async e=>{
@@ -359,7 +407,7 @@ document.querySelectorAll('[data-order-quick]').forEach(btn=>btn.addEventListene
  goPage('orders');
  applyOrderFilters()
 }));
-document.querySelectorAll('.nav-item[data-page]').forEach(n=>{n.setAttribute('href','admin.html?page='+encodeURIComponent(n.dataset.page));n.onclick=e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.button!==0)return;e.preventDefault();goPage(n.dataset.page)}});$('menuBtn').onclick=()=>$('sidebar').classList.toggle('open');$('logout').onclick=async()=>{await sb.auth.signOut();location.href='index.html'};
+document.querySelectorAll('.nav-item[data-page]').forEach(n=>{n.setAttribute('href',adminPageHref(n.dataset.page));n.onclick=e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.button!==0)return;e.preventDefault();goPage(n.dataset.page)}});$('menuBtn').onclick=()=>$('sidebar').classList.toggle('open');$('logout').onclick=async()=>{await sb.auth.signOut();location.href='index.html'};
 
 /* ==========================================================
    V132 — MEDIA LIBRARY
@@ -643,6 +691,7 @@ async function loadSubcategories(){
    return
  }
  subcategories=data||[];
+ renderProductCategoryFilter();
  renderSubcategoryManager();
  updateProductSubcategorySelect()
 }
@@ -730,14 +779,10 @@ window.deleteSubcategory=deleteSubcategory;
 async function loadCategories(){
  const {data,error}=await sb.from('categories').select('*').order('sort_order');
  if(error){console.error(error);return}
- categories=data||[];
+ categories=data||[];VH_CATEGORIES_READY=true;
 
  $('pCategory').innerHTML='<option value="">Без категорії</option>'+categories.map(c=>`<option value="${c.id}">${c.name}</option>`).join('');
- if($('productCategoryFilter')){
-   const current=$('productCategoryFilter').value;
-   $('productCategoryFilter').innerHTML='<option value="">Всі категорії</option>'+categories.map(c=>`<option value="${c.id}">${c.name}</option>`).join('');
-   if([...$('productCategoryFilter').options].some(o=>o.value===current))$('productCategoryFilter').value=current
- }
+ renderProductCategoryFilter();
 
  $('categoriesTable').innerHTML=categories.length?`<div class="table-wrap"><table class="table category-sort-table">
  <thead><tr><th class="category-drag-col"></th><th>ОБКЛАДИНКА</th><th>НАЗВА</th><th>SLUG</th><th>ПОРЯДОК</th><th>ДІЇ</th></tr></thead>
@@ -950,11 +995,14 @@ async function loadProducts(){
  const {data,error}=await sb.from('products').select('*,categories(name),subcategories(name),product_images(*)').order('created_at',{ascending:false});
  if(error){console.error(error);return}
  products=(data||[]).map(p=>({...p,product_images:(p.product_images||[]).sort((a,b)=>(a.sort_order||0)-(b.sort_order||0))}));
- renderProducts(products);renderRecentProducts();$('statProducts').textContent=products.filter(p=>p.status==='published').length;
+ VH_PRODUCTS_READY=true;renderProductSizeFilter();applyProductFilters();renderRecentProducts();$('statProducts').textContent=products.filter(p=>p.status==='published').length;
  renderRelatedProductsV197()
 }
-function row(p,edit=true){return `<tr><td><div class="product-cell">${p.cover_image?`<img class="thumb" src="${p.cover_image}">`:`<div class="thumb"></div>`}<div><div class="pname">${p.name}</div><div class="pid">ID: ${String(p.id).slice(0,8)}</div></div></div></td><td>${p.categories?.name||'—'}</td><td>${money(p.price)}</td><td><span class="status ${p.status}">${productInventoryName(p.status)}</span></td><td>${fmtDate(p.created_at)}</td>${edit?`<td><button class="btn small-action" onclick="editProduct('${p.id}')">Редагувати</button></td>`:''}</tr>`}
-function renderProducts(list){$('productsTable').innerHTML=list.length?`<div class="table-wrap"><table class="table"><thead><tr><th>ТОВАР</th><th>КАТЕГОРІЯ</th><th>ЦІНА</th><th>СТАТУС</th><th>ДАТА</th><th></th></tr></thead><tbody>${list.map(p=>row(p,true)).join('')}</tbody></table></div>`:'<div class="empty">Товарів ще немає</div>'}
+function row(p,edit=true){return `<tr data-product-id="${esc(p.id)}"><td><div class="product-cell">${p.cover_image?`<img class="thumb" src="${esc(p.cover_image)}" alt="" width="54" height="54" loading="lazy" decoding="async">`:`<div class="thumb"></div>`}<div><div class="pname">${esc(p.name)}</div><div class="pid">${esc(p.brand||'')} · ID: ${esc(String(p.id).slice(0,8))}</div></div></div></td><td>${esc(p.categories?.name||'—')}</td><td>${money(p.price)}</td>${edit?`<td class="product-size-cell ${hasProductSize(p)?'':'is-missing'}">${esc(hasProductSize(p)?p.size:'Без розміру')}</td>`:''}<td><span class="status ${esc(p.status)}">${productInventoryName(p.status)}</span></td><td>${fmtDate(p.created_at)}</td>${edit?`<td><a class="btn small-action product-edit-link" href="${esc(adminPageHref('productForm',p.id))}" data-product-id="${esc(p.id)}">Редагувати</a></td>`:''}</tr>`}
+function renderProducts(list){
+ $('productsTable').innerHTML=list.length?`<div class="table-wrap"><table class="table"><thead><tr><th>ТОВАР</th><th>КАТЕГОРІЯ</th><th>ЦІНА</th><th>РОЗМІР</th><th>СТАТУС</th><th>ДАТА</th><th></th></tr></thead><tbody>${list.map(p=>row(p,true)).join('')}</tbody></table></div>`:`<div class="empty">${products.length?'Товарів за цими фільтрами не знайдено':'Товарів ще немає'}</div>`;
+ if($('productResultsCount'))$('productResultsCount').textContent=`Показано ${list.length} із ${products.length}`;
+}
 function renderRecentProducts(){const list=products.slice(0,5);$('recentProducts').innerHTML=list.length?`<div class="table-wrap"><table class="table"><thead><tr><th>ТОВАР</th><th>КАТЕГОРІЯ</th><th>ЦІНА</th><th>СТАТУС</th><th>ДАТА</th></tr></thead><tbody>${list.map(p=>row(p,false)).join('')}</tbody></table></div>`:'<div class="empty">Ще немає товарів</div>'}
 
 /* ==========================================================
@@ -1212,6 +1260,7 @@ async function loadRelatedProductsV197(productId){
      console.warn('product_related_products',error);
      if(error.code!=='42P01')toast('Супутні товари: '+error.message);
    }else{
+     if(String(editingProductId)!==String(productId))return;
      RELATED_PRODUCT_IDS_V197=(data||[]).map(x=>String(x.related_product_id));
    }
  }
@@ -1244,7 +1293,7 @@ $('relatedProductSearchV197')?.addEventListener('input',renderRelatedProductsV19
 function resetProductForm(){
  editingProductId=null;
  window.VHSEO?.fill('product');
- localStorage.removeItem(VH_ADMIN_EDIT_PRODUCT_KEY);
+ sessionStorage.removeItem(VH_ADMIN_EDIT_PRODUCT_KEY);
  PRODUCT_GALLERY=[];
  RELATED_PRODUCT_IDS_V197=[];
  $('productFormTitle').textContent='Новий товар';
@@ -1302,8 +1351,10 @@ async function editProduct(id){
  if(!p){toast('Товар не знайдено');return}
 
  editingProductId=id;
- window.VHSEO?.load(sb,'product',id);
- localStorage.setItem(VH_ADMIN_EDIT_PRODUCT_KEY,id);
+ const seoReady=window.VHSEO?.load(sb,'product',id);
+ const openVersion=++VH_PRODUCT_OPEN_VERSION,navVersion=VH_ADMIN_NAV_VERSION;
+ document.body.dataset.adminOpeningProduct='true';
+ sessionStorage.setItem(VH_ADMIN_EDIT_PRODUCT_KEY,id);
  $('productFormTitle').textContent='Редагувати товар';
 
  productField('pName',p.name);
@@ -1358,8 +1409,10 @@ async function editProduct(id){
  $('deleteProductBtn').classList.remove('hidden');
  renderProductAdminGallery();
  updateMeasurementFieldsV148();
- goPage('productForm');
- await loadRelatedProductsV197(id)
+ try{
+  await Promise.all([loadRelatedProductsV197(id),seoReady]);
+  if(openVersion===VH_PRODUCT_OPEN_VERSION&&navVersion===VH_ADMIN_NAV_VERSION)goPage('productForm');
+ }finally{if(openVersion===VH_PRODUCT_OPEN_VERSION)delete document.body.dataset.adminOpeningProduct;}
 }
 window.editProduct=editProduct;
 
@@ -1384,24 +1437,52 @@ $('pImages')?.addEventListener('change',e=>{
  renderProductAdminGallery()
 });
 
-function applyProductFilters(){
- const q=($('productSearch')?.value||'').trim().toLowerCase();
- const status=$('productStatus')?.value||'';
- const category=$('productCategoryFilter')?.value||'';
- const season=$('productSeasonFilter')?.value||'';
- const list=products.filter(p=>{
-   const hay=[p.name,p.brand,p.slug,p.categories?.name,p.size,p.season,p.color,p.material].filter(Boolean).join(' ').toLowerCase();
-   return (!q||hay.includes(q))
-     &&(!status||p.status===status)
-     &&(!category||String(p.category_id||p.categories?.id||'')===String(category))
-     &&(!season||p.season===season)
- });
- renderProducts(list)
+function productSearchText(value){return String(value??'').normalize('NFKC').toLocaleLowerCase('uk-UA').replace(/\s+/g,' ').trim()}
+function hasProductSize(p){return !['','-','—','–','n/a','не вказано','не зазначено'].includes(productSearchText(p.size))}
+function renderProductCategoryFilter(){
+ const select=$('productCategoryFilter');if(!select)return;
+ const current=select.value;
+ select.innerHTML='<option value="">Усі категорії</option>'+categories.map(c=>`<optgroup label="${esc(c.name)}"><option value="${esc(c.id)}">${esc(c.name)} · усі</option>${subcategoriesForCategory(c.id).map(sub=>`<option value="sub:${esc(sub.id)}">${esc(c.name)} / ${esc(sub.name)}</option>`).join('')}</optgroup>`).join('');
+ if([...select.options].some(o=>o.value===current))select.value=current;
 }
-$('productSearch')?.addEventListener('input',applyProductFilters);
-$('productCategoryFilter')?.addEventListener('change',applyProductFilters);
-$('productSeasonFilter')?.addEventListener('change',applyProductFilters);
-$('productStatus')?.addEventListener('change',applyProductFilters);
+function renderProductSizeFilter(){
+ const select=$('productSizeFilter');if(!select)return;
+ const current=select.value,sizes=new Map();
+ for(const p of products)if(hasProductSize(p))sizes.set(productSearchText(p.size),String(p.size).trim());
+ select.innerHTML='<option value="">Усі розміри</option><option value="missing">Без розміру</option><option value="filled">Розмір вказаний</option>'+(sizes.size?`<optgroup label="Розміри">${[...sizes].sort((a,b)=>a[0].localeCompare(b[0],'uk',{numeric:true})).map(([value,label])=>`<option value="value:${esc(value)}">${esc(label)}</option>`).join('')}</optgroup>`:'');
+ if([...select.options].some(o=>o.value===current))select.value=current;
+}
+function hasProductMeasurements(p){
+ const filled=value=>!['','-','—','–','n/a'].includes(productSearchText(value));
+ const legacy=window.VHMeasurements?.legacy(p).some(field=>filled(field.value))||false;
+ if(!p.measurements_v2)return legacy;
+ try{const data=window.VHMeasurements.validate(p.measurements_v2);return data.groups.some(group=>group.fields.some(field=>filled(field.value)))||(data.showLegacy&&legacy)}catch{return legacy}
+}
+function applyProductFilters(){
+ const tokens=productSearchText($('productSearch')?.value).split(' ').filter(Boolean);
+ const status=$('productStatus')?.value||'',category=$('productCategoryFilter')?.value||'',season=$('productSeasonFilter')?.value||'',size=$('productSizeFilter')?.value||'',measurements=$('productMeasurementsFilter')?.value||'';
+ const list=products.filter(p=>{
+  const hay=productSearchText([p.id,p.name,p.brand,p.slug,p.categories?.name,p.subcategories?.name,p.size,p.season,p.color,p.material].filter(Boolean).join(' '));
+  return tokens.every(token=>hay.includes(token))&&(!status||p.status===status)
+   &&(!category||(category.startsWith('sub:')?String(p.subcategory_id||'')===category.slice(4):String(p.category_id||p.categories?.id||'')===category))&&(!season||p.season===season)
+   &&(!size||(size==='missing'?!hasProductSize(p):size==='filled'?hasProductSize(p):productSearchText(p.size)===size.slice(6)))
+   &&(!measurements||(measurements==='missing'?!hasProductMeasurements(p):hasProductMeasurements(p)));
+ });
+ renderProducts(list);
+ const count=[size,measurements,season].filter(Boolean).length,badge=$('productExtraFilterCount');
+ if(badge){badge.textContent=String(count);badge.hidden=!count}
+
+}
+function productFilterChanged(){
+ productView.filters=Object.fromEntries(VH_PRODUCT_FILTERS.map(id=>[id,$(id)?.value||'']));
+ productView.scroll=window.scrollY;persistProductView();applyProductFilters();
+ if(VH_ADMIN_HISTORY_READY&&$('products').classList.contains('active'))captureProductView();
+}
+for(const id of VH_PRODUCT_FILTERS)$(id)?.addEventListener(id==='productSearch'?'input':'change',productFilterChanged);
+$('productFiltersReset')?.addEventListener('click',()=>{for(const id of VH_PRODUCT_FILTERS)$(id).value='';productFilterChanged()});
+document.addEventListener('click',event=>{const extra=$('productExtraFilters');if(extra?.open&&!extra.contains(event.target))extra.open=false});
+$('productExtraFilters')?.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();$('productExtraFilters').open=false;$('productExtraFilters').querySelector('summary').focus()}});
+
 
 async function saveProductImages(productId){
  const finalImages=[];
@@ -1550,25 +1631,23 @@ $('deleteProductBtn').onclick=async()=>{
 
 
 
+function orderSourceName(source){return {website:'Сайт',shafa:'Shafa',instagram:'Instagram'}[source]||'Сайт'}
+function orderItemCount(o){const n=o.items?.length||o.order_items?.length||1;return `${n} ${n===1?'товар':n>=2&&n<=4?'товари':'товарів'}`}
+function orderTitle(o){return o.product_name||o.products?.name||(o.capsule_id?'Капсула':'Замовлення')}
+function orderParcel(o){return `<span class="order-parcel" role="img" aria-label="Посилка · ${orderItemCount(o)}"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true"><path d="m5 9 11-6 11 6v14l-11 6-11-6V9Z M5 9l11 6 11-6 M16 15v14 M10 6l11 6v6"/></svg><small>${orderItemCount(o)}</small></span>`}
 async function loadOrders(){
  const {data,error}=await sb.from('orders')
    .select('*,products(id,name,slug,cover_image)')
    .order('created_at',{ascending:false});
  if(error){console.error(error);toast(error.message);return}
  orders=(data||[]).map(o=>window.VHOrderDelivery?.read(o)||o);
- // Capsule order lines are loaded separately: ordinary product orders remain unchanged.
- const capsuleOrders=orders.filter(o=>o.capsule_id);
- if(capsuleOrders.length){
-   const ids=capsuleOrders.map(o=>o.id);
-   const [{data:lines,error:lineError},{data:covers,error:coverError}]=await Promise.all([
-     sb.from('order_items').select('order_id,product_id,product_name,unit_price').in('order_id',ids),
-     sb.from('capsules').select('id,cover_image').in('id',[...new Set(capsuleOrders.map(o=>o.capsule_id))])
-   ]);
-   if(lineError)console.warn('Capsule order items:',lineError);
-   if(coverError)console.warn('Capsule covers:',coverError);
-   for(const o of capsuleOrders){
-     o.capsule_items=(lines||[]).filter(x=>x.order_id===o.id);
-     o.capsule_cover=(covers||[]).find(x=>x.id===o.capsule_id)?.cover_image||'';
+ if(orders.length){
+   const {data:lines,error:lineError}=await sb.from('order_items').select('order_id,product_id,product_name,unit_price,products(id,name,slug,cover_image)').in('order_id',orders.map(o=>o.id));
+   if(lineError){console.error('Order items:',lineError);toast('Не вдалося завантажити склад замовлень. Оновіть сторінку.');return;}
+   for(const o of orders){
+     o.items=(lines||[]).filter(x=>x.order_id===o.id);
+     if(!o.items.length&&o.product_id)o.items=[{product_id:o.product_id,product_name:o.product_name||o.products?.name,unit_price:o.amount,products:o.products}];
+     o.capsule_items=o.items;
    }
  }
  const start=new Date();start.setHours(0,0,0,0);
@@ -1589,8 +1668,8 @@ function renderRecentOrders(){
  const list=orders.slice(0,5);
  $('recentOrders').innerHTML=list.length?list.map(o=>`
  <div class="dashboard-order-row" onclick="openOrderModal('${o.id}')" style="cursor:pointer">
-   ${(o.capsule_cover||o.products?.cover_image)?`<img src="${o.capsule_cover||o.products.cover_image}" alt="">`:`<div class="no-img"></div>`}
-   <div><b>#${o.order_number||''} · ${esc(o.customer_name||'Клієнт')}</b><small>${o.product_name||o.products?.name||'Товар'} · ${statusName(o.status)}</small></div>
+   ${orderParcel(o)}
+   <div><b>#${o.order_number||''} · ${esc(o.customer_name||'Клієнт')}</b><small>${esc(orderTitle(o))} · ${statusName(o.status)}</small></div>
    <div class="right">${money(o.amount)}<small>${fmtDate(o.created_at)}</small></div>
  </div>`).join(''):'<div class="empty">Замовлень ще немає</div>'
 }
@@ -1599,18 +1678,18 @@ function renderOrders(list){
  $('ordersTable').innerHTML=list.length?`<div class="order-list-v135">${list.map(o=>`
    <article class="order-card-v135" onclick="openOrderModal('${o.id}')">
      <div class="order-product-v135">
-       ${(o.capsule_cover||o.products?.cover_image)?`<img src="${o.capsule_cover||o.products.cover_image}" alt="">`:`<span class="order-no-photo-v135">◇</span>`}
+       ${orderParcel(o)}
        <div>
          <small>#${o.order_number||String(o.id).slice(0,6)} · ${fmtDate(o.created_at)}</small>
-         <b>${o.product_name||o.products?.name||'Товар'}</b>
-         ${o.capsule_id?`<small>Комплект · ${o.capsule_items?.length||0} речей</small>`:''}
+         <b>${esc(orderTitle(o))}</b>
+         <small>${orderItemCount(o)} · <span class="order-source">${orderSourceName(o.sales_source)}</span></small>
          <em>${money(o.amount)}</em>
        </div>
      </div>
      <div class="order-client-v135">
        <small>КЛІЄНТ</small>
        <b>${esc(o.customer_name||'—')}</b>
-       <span>${esc(o.phone||o.email||'Контакт не вказано')}</span>
+       <span>${esc(o.phone||o.telegram||o.instagram||o.email||'Контакт не вказано')}</span>
      </div>
      <div class="order-delivery-v135">
        <small>ДОСТАВКА</small>
@@ -1630,14 +1709,16 @@ function renderOrders(list){
 function applyOrderFilters(){
  const q=($('orderSearch')?.value||'').toLowerCase().trim();
  const status=$('orderStatusFilter')?.value||'';
+ const source=$('orderSourceFilter')?.value||'';
  const date=$('orderDateFilter')?.value||'';
  const sort=$('orderSortFilter')?.value||'newest';
  const now=Date.now();
 
  let list=orders.filter(o=>{
-   const hay=[o.customer_name,o.product_name,o.products?.name,o.phone,o.email,o.city,o.delivery_address,o.ttn,o.admin_note,String(o.order_number||'')].filter(Boolean).join(' ').toLowerCase();
+   const hay=[o.customer_name,o.product_name,o.products?.name,...(o.items||[]).map(x=>x.product_name),orderSourceName(o.sales_source),o.phone,o.email,o.city,o.delivery_address,o.ttn,o.admin_note,String(o.order_number||'')].filter(Boolean).join(' ').toLowerCase();
    if(q&&!hay.includes(q))return false;
    if(status&&o.status!==status)return false;
+   if(source&&(o.sales_source||'website')!==source)return false;
    if(date){
      const created=new Date(o.created_at);
      if(date==='today'){
@@ -1722,7 +1803,7 @@ async function changeOrderStatus(id,status){
 
  toast('Статус оновлено');
 
- if(savedOrder?.email || o?.email){
+ if(o?.customer_notifications!==false && (savedOrder?.email || o?.email)){
    const emailResult=await sendOrderEmailV211(id,'status_changed');
    if(emailResult?.queued){toast('Статус оновлено · сповіщення обробляється')}
    else if(emailResult?.ok){
@@ -1770,14 +1851,15 @@ function fillOrderModal(o){
  if(!o)return;
  $('orderModal').dataset.id=o.id;
  $('orderModalTitle').textContent=`Замовлення #${o.order_number||''}`;
- $('orderModalProduct').innerHTML=(o.capsule_cover||o.products?.cover_image)?`<img src="${o.capsule_cover||o.products.cover_image}" alt="">`:`<div class="no-img">Немає фото</div>`;
+ $('orderModalProduct').innerHTML=(o.items||[]).map(x=>`<div class="order-detail-item">${x.products?.cover_image?`<img src="${esc(x.products.cover_image)}" alt="">`:orderParcel({items:[x]})}<div><b>${esc(x.product_name||'Товар')}</b><small>${money(x.unit_price)}</small></div></div>`).join('')||orderParcel(o);
  $('odCustomer').textContent=o.customer_name||'—';
- $('odContact').textContent=o.phone||'—';
- $('odProduct').textContent=o.product_name||o.products?.name||'—';
- const capsuleLines=o.capsule_id?(o.capsule_items||[]):[];
+ $('odContact').textContent=[o.phone,o.telegram,o.instagram,o.email].filter(Boolean).join(' · ')||'—';
+ $('odProduct').textContent=orderTitle(o);
  let linesHost=$('vhCapsuleOrderLines');
  if(!linesHost){linesHost=document.createElement('div');linesHost.id='vhCapsuleOrderLines';$('odProduct').insertAdjacentElement('afterend',linesHost)}
- linesHost.innerHTML=o.capsule_id?`<div style="margin-top:12px;font-size:13px;line-height:1.8"><b>Склад капсули (${capsuleLines.length}):</b>${capsuleLines.map((x,i)=>`<div>${i+1}. ${String(x.product_name||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))} — ${money(x.unit_price)}</div>`).join('')}<small>Ціна замовлення з урахуванням знижки: ${money(o.amount)}</small></div>`:'';
+ linesHost.innerHTML=`<small>${o.capsule_id?'Склад капсули':'Склад замовлення'} (${(o.items||[]).length||1})</small>`;
+ $('odSource').value=o.sales_source||'website';
+ $('odNotify').checked=o.customer_notifications!==false&&!!o.email;
  $('odAmount').textContent=money(o.amount);
  $('odDate').textContent=fmtDateTime(o.created_at);
  $('odStatus').textContent=statusName(o.status);
@@ -1793,7 +1875,8 @@ async function saveOrderMetaV145(){
  const id=$('orderModal')?.dataset.id;
  const o=orders.find(x=>x.id===id);
  if(!o)return;
- const payload={ttn:($('odTtn')?.value||'').trim(),admin_note:($('odAdminNote')?.value||'').trim()};
+ const payload={ttn:($('odTtn')?.value||'').trim(),admin_note:($('odAdminNote')?.value||'').trim(),sales_source:$('odSource').value,customer_notifications:$('odNotify').checked};
+ if(payload.customer_notifications&&!o.email)return toast('Для листів покупцеві потрібен email');
  const {error}=await sb.from('orders').update(payload).eq('id',id);
  if(error)return toast('Не вдалося зберегти: '+error.message);
  Object.assign(o,payload);
@@ -1806,6 +1889,7 @@ async function openOrderModal(id){
  const o=orders.find(x=>x.id===id);if(!o)return;
  fillOrderModal(o);
  $('orderModal').classList.remove('hidden');
+ window.VHAdminOverlay?.sync();
  await loadOrderHistoryV135(id)
 }
 async function loadOrderHistoryV135(orderId){
@@ -1825,7 +1909,7 @@ async function loadOrderHistoryV135(orderId){
    </div>`).join(''):'<div class="order-history-empty-v135">Змін статусу ще не було.</div>'
 }
 
-function closeOrderModal(){$('orderModal').classList.add('hidden');delete $('orderModal').dataset.id}
+function closeOrderModal(){$('orderModal').classList.add('hidden');delete $('orderModal').dataset.id;window.VHAdminOverlay?.sync()}
 window.openOrderModal=openOrderModal;window.closeOrderModal=closeOrderModal;
 
 
@@ -2563,6 +2647,7 @@ window.saveInstagramLink=saveInstagramLink;window.deleteInstagramItem=deleteInst
 
 $('orderSearch').addEventListener('input',applyOrderFilters);
  $('orderStatusFilter').addEventListener('change',applyOrderFilters);
+ $('orderSourceFilter').addEventListener('change',applyOrderFilters);
  $('orderDateFilter')?.addEventListener('change',applyOrderFilters);
  $('orderSortFilter')?.addEventListener('change',applyOrderFilters);
  $('saveOrderMetaV145')?.addEventListener('click',saveOrderMetaV145);
@@ -2992,12 +3077,12 @@ document.addEventListener('click',e=>{
 // Mark page settings sections as locally dirty while the user types.
 document.addEventListener('input',e=>{
   const page=e.target.closest('.page');
-  if(!page||['productForm','newsForm'].includes(page.id))return;
+  if(!page||['productForm','newsForm','products'].includes(page.id))return;
   page.classList.add('has-local-changes')
 });
 document.addEventListener('change',e=>{
   const page=e.target.closest('.page');
-  if(!page||['productForm','newsForm'].includes(page.id))return;
+  if(!page||['productForm','newsForm','products'].includes(page.id))return;
   page.classList.add('has-local-changes')
 });
 
@@ -3222,16 +3307,10 @@ document.addEventListener('click',e=>{
 
 // Enhance every time navigation changes.
 const V81_ORIGINAL_GO_PAGE=window.goPage;
-window.goPage=function(id){
-  V81_ORIGINAL_GO_PAGE(id);
-  requestAnimationFrame(()=>{
-    constructorEnhanceActivePage();
-    constructorCloseAll()
-  })
+window.goPage=function(id,options){
+  V81_ORIGINAL_GO_PAGE(id,options);
+  constructorCloseAll();
 };
-document.querySelectorAll('.nav-item[data-page]').forEach(n=>{
-  n.onclick=()=>window.goPage(n.dataset.page)
-});
 
 // Product/news functions in old code call the lexical goPage(), so watch class changes too.
 const constructorPageObserver=new MutationObserver(()=>{
@@ -3450,7 +3529,7 @@ async function openCustomerProfile(id){
  modal.classList.remove('hidden');
 
  const {data:orders,error}=await sb.from('orders')
-   .select('id,product_name,amount,status,created_at,product_id,products(name,slug,cover_image)')
+   .select('id,order_number,product_name,amount,status,created_at,product_id,sales_source,capsule_id,order_items(product_id,product_name,unit_price),products(name,slug,cover_image)')
    .eq('user_id',id)
    .order('created_at',{ascending:false});
  if(error)console.error(error);
@@ -3458,10 +3537,10 @@ async function openCustomerProfile(id){
  const name=[c.first_name,c.last_name].filter(Boolean).join(' ')||c.full_name||'Без імені';
  const orderRows=(orders||[]).length?(orders||[]).map(o=>`
    <div class="customer-profile-order-v130">
-     <div class="customer-profile-order-img-v130">${(o.capsule_cover||o.products?.cover_image)?`<img src="${o.capsule_cover||o.products.cover_image}" alt="">`:'<span></span>'}</div>
+     <div class="customer-profile-order-img-v130">${orderParcel({...o,items:o.order_items})}</div>
      <div>
        <small>${fmtDate(o.created_at)}</small>
-       <b>${o.product_name||o.products?.name||'Товар'}</b>
+       <b>${esc(orderTitle(o))}</b>
        <em>${money(o.amount)}</em>
      </div>
      <strong>${String(o.status||'new').toUpperCase()}</strong>
@@ -3796,12 +3875,14 @@ async function loadCapsulesAdmin(){
    try{const r=await query;if(r.error)throw r.error;return r.data||[]}
    catch(e){console.error('CAPSULE LOAD '+table,e);toast('Помилка завантаження '+table+': '+(e.message||e));return null}
  };
- const page=await read('capsule_page_settings',sb.from('capsule_page_settings').select('*').eq('id',1).maybeSingle());
- const styles=await read('capsule_styles',sb.from('capsule_styles').select('*').order('created_at',{ascending:true}));
- const caps=await read('capsules',sb.from('capsules').select('*').order('created_at',{ascending:true}));
- const looks=await read('capsule_looks',sb.from('capsule_looks').select('*').order('sort_order',{ascending:true}));
- const links=await read('capsule_products',sb.from('capsule_products').select('*').order('sort_order',{ascending:true}));
- const lookLinks=await read('capsule_look_products',sb.from('capsule_look_products').select('*').order('sort_order',{ascending:true}));
+ const [page,styles,caps,looks,links,lookLinks]=await Promise.all([
+  read('capsule_page_settings',sb.from('capsule_page_settings').select('*').eq('id',1).maybeSingle()),
+  read('capsule_styles',sb.from('capsule_styles').select('*').order('created_at',{ascending:true})),
+  read('capsules',sb.from('capsules').select('*').order('created_at',{ascending:true})),
+  read('capsule_looks',sb.from('capsule_looks').select('*').order('sort_order',{ascending:true})),
+  read('capsule_products',sb.from('capsule_products').select('*').order('sort_order',{ascending:true})),
+  read('capsule_look_products',sb.from('capsule_look_products').select('*').order('sort_order',{ascending:true}))
+ ]);
  if(page!==null)CAPSULE_PAGE_SETTINGS=page||{};
  if(styles!==null)CAPSULE_STYLES=styles;
  if(caps!==null)CAPSULES=caps;

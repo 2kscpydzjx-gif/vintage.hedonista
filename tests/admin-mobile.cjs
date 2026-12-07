@@ -2,7 +2,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
 const {fixture}=require('./cms-browser-fixture.cjs'),{seedAdmin,base,product,order}=require('./admin-fixture.cjs');
 const pages=['dashboard','products','productForm','categories','orders','customers','capsules','capsuleStyleForm','capsuleForm','news','newsForm','media','settings'];
 const settle=p=>p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-const expand=p=>p.evaluate(()=>{const page=document.querySelector('.page.active');for(const group of page.querySelectorAll('.constructor-collapsed,.article-step-collapsed,.capsule-builder-card.is-collapsed'))group.querySelector('.constructor-section-toggle,.article-step-toggle,.capsule-builder-head')?.click();for(const summary of page.querySelectorAll('details:not([open])>summary'))summary.click();scrollTo(0,0)});
+const expand=p=>p.evaluate(()=>{const page=document.querySelector('.page.active');for(const group of page.querySelectorAll('.constructor-collapsed,.article-step-collapsed,.capsule-builder-card.is-collapsed'))group.querySelector('.constructor-section-toggle,.article-step-toggle,.capsule-builder-head')?.click();for(const summary of page.querySelectorAll('details:not([open]):not(#productExtraFilters)>summary'))summary.click();scrollTo(0,0)});
 const open=async(p,id)=>{await p.evaluate(id=>{if(id==='productForm')openProductForm();else if(id==='newsForm')openNewsForm();else if(id==='capsuleStyleForm')openStyleEditor();else if(id==='capsuleForm')openCapsuleEditor();else goPage(id);scrollTo(0,0)},id);await settle(p);await expand(p);await settle(p)};
 const within=async(locator,width)=>{const r=await locator.boundingBox();assert.ok(r&&r.x>=-.5&&r.x+r.width<=width+.5,'control outside viewport '+JSON.stringify(r))};
 (async()=>{const f=await fixture({hasTouch:true,isMobile:true,reducedMotion:'reduce'});try{
@@ -17,7 +17,7 @@ const within=async(locator,width)=>{const r=await locator.boundingBox();assert.o
    if(width<=1199){const small=geometry.controls.filter(r=>!['checkbox','radio','color','range','file'].includes(r.type)&&r.height>0&&r.height<43.5);assert.deepEqual(small,[],'small touch targets '+id+' '+width);const fonts=geometry.controls.filter(r=>['INPUT','SELECT','TEXTAREA'].includes(r.tag)&&!['checkbox','radio','color','range'].includes(r.type)&&r.font<16);assert.deepEqual(fonts,[],'zoom-prone inputs '+id+' '+width)}
    if(width===390&&['products','productForm','orders','newsForm'].includes(id))await p.screenshot({path:'test-results/admin-mobile/'+id+'.png'});
   }
-  await open(p,'products');const edit=p.locator('#productsTable button.small-action').first();await within(edit,width);await edit.click();await p.locator('#productForm.active').waitFor();assert.equal(await p.locator('#pName').inputValue(),product.name);
+  await open(p,'products');const edit=p.locator('#productsTable a.product-edit-link').first();await within(edit,width);await edit.click();await p.locator('#productForm.active').waitFor();assert.equal(await p.locator('#pName').inputValue(),product.name);
   await p.waitForFunction(()=>document.querySelectorAll('#productGallery .admin-product-photo').length===3);
   await settle(p);await expand(p);
   for(const button of await p.locator('#productGallery button').all())await within(button,width);

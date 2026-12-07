@@ -4,7 +4,7 @@
  const $=id=>document.getElementById(id),grid=$('measurementFieldsV148'),panel=document.createElement('div');panel.id='measurementEditor';section.insertBefore(panel,grid);grid.hidden=true;
  const legacyIds=['pMeasureShoulders','pMeasureChest','pMeasureWaist','pMeasureHips','pMeasureLength','pMeasureSleeve','pMeasureInseam','pMeasureInsole','pMeasureHead','pMeasureWidth','pMeasureHeight','pMeasureDepth'];
  const review=window.VH_CONFIG?.measurementsStorage!=='database',measurementsOnly=window.VH_CONFIG?.measurementsSaveOnly===true;
- let product=null,data={version:1,showLegacy:true,groups:[]},original=null,initialLegacy={},active=false,unsupported=false,history=[],localConflict=null,items=[],listId=M.uid();
+ let product=null,data={version:1,showLegacy:true,groups:[]},original=null,initialLegacy={},active=false,unsupported=false,history=[],localConflict=null,items=[],listId=M.uid(),renderVersion=0;
  const element=(tag,text,cls)=>{const node=document.createElement(tag);if(text!=null)node.textContent=text;if(cls)node.className=cls;return node};
  const legacyValues=()=>Object.fromEntries(M.legacyKeys.map((key,i)=>['measurement_'+key,$(legacyIds[i])?.value||'']));
  const legacyChanged=()=>legacyIds.some(id=>($(id)?.value||'')!==initialLegacy[id]);
@@ -24,8 +24,10 @@
  function backup(){const blob=new Blob([JSON.stringify({format:'vh-product-measurements',version:1,productId:product?.id||null,original,legacy:legacyValues(),pending:localConflict,data:active?data:null},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='product-measurements-'+(product?.id||'new')+'.json';a.hidden=true;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
  function openProduct(){try{if(active)M.validate(data);persist();const url=new URL('../product.html',location.href);url.searchParams.set('slug',product.slug);url.searchParams.set('vh-measurements-preview',product.id);window.open(url.href,'_blank','noopener')}catch(e){status(e.message,true)}}
  function updatePreview(){const preview=panel.querySelector('.measurement-preview');if(!preview?.open)return;const host=preview.querySelector('.measurement-site-frame');host.replaceChildren();try{M.render(host,{...(product||{}),...legacyValues(),measurements_v2:M.validate(listData())},[])}catch{host.append(element('p','Заповніть назви пунктів, які мають значення.'))}}
- function render(){
-  const scroll=window.scrollY;panel.replaceChildren();if($('measurementHintV148'))$('measurementHintV148').hidden=true;
+ function render({preserveScroll=true}={}){
+  const scroll=window.scrollY,page=panel.closest('.page'),row=product,version=++renderVersion;
+  const restoreScroll=preserveScroll&&page?.classList.contains('active');
+  panel.replaceChildren();if($('measurementHintV148'))$('measurementHintV148').hidden=true;
   panel.append(element('p',review?'Тестова чернетка · зберігається лише в цьому браузері':measurementsOnly?'У тестовій версії кнопка «Зберегти» записує в базу лише заміри.':'Змініть назву, значення або додайте свій пункт.','measurement-mode'));
   const message=element('p');message.id='measurementEditorStatus';message.setAttribute('role','status');panel.append(message);
   if(unsupported){panel.append(element('p','Цей формат замірів доступний лише для перегляду. Збережені дані не змінено.','measurement-error'));button('Завантажити дані',backup,panel);return}
@@ -52,7 +54,9 @@
   const file=document.createElement('input');file.type='file';file.accept='application/json,.json';file.hidden=true;
   file.onchange=async()=>{try{if(!file.files[0])return;const imported=JSON.parse(await file.files[0].text());if(imported.format!=='vh-product-measurements'||imported.version!==1||String(imported.productId||'')!==String(product?.id||''))throw Error('Ця копія належить іншому товару або має непідтримуваний формат.');const next=imported.data==null?null:M.validate(imported.data,true);localStorage.setItem(M.draftKey(product?.id)+':import-recovery',JSON.stringify({data,legacy:legacyValues()}));remember();data=next||{version:1,showLegacy:true,groups:[]};active=next!=null;hydrate();if(active||legacyChanged())persist();else localStorage.removeItem(M.draftKey(product?.id));render();status('Заміри імпортовано. Старі поля товару не змінено.')}catch(e){status(e.message,true)}finally{file.value=''}};
   button('Імпортувати чернетку замірів',()=>file.click(),recovery);recovery.append(file);
-  requestAnimationFrame(()=>{if(document.contains(panel))window.scrollTo(window.scrollX,scroll)});
+  // Only an in-place edit owns this scroll position. A late frame from loading
+  // measurements must not restore the product-list position over navigation.
+  if(restoreScroll)requestAnimationFrame(()=>{if(version===renderVersion&&product===row&&document.contains(panel)&&page.classList.contains('active'))window.scrollTo({left:window.scrollX,top:scroll,behavior:'instant'})});
   window.productEditorRecheck?.();
  }
  function load(row){
@@ -60,7 +64,7 @@
   initialLegacy=Object.fromEntries(legacyIds.map(id=>[id,$(id)?.value||'']));history=[];listId=M.uid();active=original!=null;unsupported=false;localConflict=null;data={version:1,showLegacy:true,groups:[]};legacyIds.forEach(id=>$(id).disabled=false);
   try{if(original)data=M.validate(original)}catch{unsupported=true}
   let restored=false;try{const local=JSON.parse(localStorage.getItem(M.draftKey(row?.id))||'null');if(local&&!unsupported){const legacyConflict=M.legacyKeys.some((key,i)=>Object.prototype.hasOwnProperty.call(local.legacy||{},'measurement_'+key)&&local.legacyBase?.['measurement_'+key]!==initialLegacy[legacyIds[i]]&&local.legacy['measurement_'+key]!==initialLegacy[legacyIds[i]]);if(M.stable(local.base)!==M.stable(original)&&M.stable(local.data)!==M.stable(original)||legacyConflict)localConflict=local;else{if(local.data){data=M.validate(local.data,true);active=true}for(const [i,key] of M.legacyKeys.entries())if(Object.prototype.hasOwnProperty.call(local.legacy||{},'measurement_'+key))$(legacyIds[i]).value=local.legacy['measurement_'+key];restored=true}}}catch{}
-  if(unsupported||localConflict)legacyIds.forEach(id=>$(id).disabled=true);hydrate();render();if(restored)status('Відновлено локальну чернетку замірів цього товару.');
+  if(unsupported||localConflict)legacyIds.forEach(id=>$(id).disabled=true);hydrate();render({preserveScroll:false});if(restored)status('Відновлено локальну чернетку замірів цього товару.');
  }
  async function prepareSave(payload,db){
   if(unsupported){for(const key of M.legacyKeys)delete payload['measurement_'+key];return measurementsOnly?{measurementsOnlySaved:true,unchanged:true,productId:product?.id}:{localOnly:false}}

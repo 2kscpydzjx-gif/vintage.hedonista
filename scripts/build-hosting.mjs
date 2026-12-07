@@ -40,6 +40,7 @@ if(!productPhotoNote)throw Error('Product photo notice is missing from the templ
 const navigation=await publishedNavigation(publicConfig,{cloudflare});
 const supabaseOrigin=new URL(publicConfig.match(/supabaseUrl\s*:\s*['"]([^'"]+)/)[1]).origin;
 const previewGuard=cloudflarePreview?await readFile(path.join(root,'preview-readonly.js'),'utf8'):'';
+const orderDemo=cloudflarePreview?await readFile(path.join(root,'tests/order-preview-sdk.js'),'utf8'):'';
 await rm(out,{recursive:true,force:true});await mkdir(out,{recursive:true});let before=0,after=0,count=0;
 const publicFiles=await files();
 for(const file of publicFiles){
@@ -90,6 +91,7 @@ for(const file of publicFiles){
   const html=content.toString(),guard='<script>window.VH_DEPLOYMENT='+JSON.stringify({readOnlyData:true,supabaseOrigin})+';'+previewGuard+'</script>';
   content=Buffer.from(html.replace(/<meta\b[^>]*charset=[^>]*>/i,match=>match+guard));
  }
+ if(cloudflarePreview&&file==='admin/admin.html')content=Buffer.from(content.toString().replace(/<script src="admin\.js[^>]*><\/script>/,match=>'<script>'+orderDemo+'</script>'+match));
  const dest=path.join(out,cloudflare?cleanAssetFile(file):file);await mkdir(path.dirname(dest),{recursive:true});await writeFile(dest,content);count++;
 }
 if(cloudflare){
