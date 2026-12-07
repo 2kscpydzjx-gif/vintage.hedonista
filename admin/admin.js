@@ -1889,6 +1889,7 @@ async function openOrderModal(id){
  const o=orders.find(x=>x.id===id);if(!o)return;
  fillOrderModal(o);
  $('orderModal').classList.remove('hidden');
+ window.VHAdminOverlay?.sync();
  await loadOrderHistoryV135(id)
 }
 async function loadOrderHistoryV135(orderId){
@@ -1908,7 +1909,7 @@ async function loadOrderHistoryV135(orderId){
    </div>`).join(''):'<div class="order-history-empty-v135">Змін статусу ще не було.</div>'
 }
 
-function closeOrderModal(){$('orderModal').classList.add('hidden');delete $('orderModal').dataset.id}
+function closeOrderModal(){$('orderModal').classList.add('hidden');delete $('orderModal').dataset.id;window.VHAdminOverlay?.sync()}
 window.openOrderModal=openOrderModal;window.closeOrderModal=closeOrderModal;
 
 

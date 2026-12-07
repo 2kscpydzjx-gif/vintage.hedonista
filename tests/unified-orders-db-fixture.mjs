@@ -42,9 +42,17 @@ export async function database(){
  for(const id of ids.slice(2,4))await db.query('INSERT INTO capsule_look_products VALUES($1,$2,$3)',[cap,look,id]);
  return db;
 }
-export async function asUser(db,role,user,fn){
- await db.query("SELECT set_config('request.jwt.claim.sub',$1,false)",[user||'']);await db.exec('SET ROLE '+role);
- try{return await fn()}finally{await db.exec('RESET ROLE')}
+// PGlite exposes one connection. Keep a whole simulated request's role/JWT
+// together when browser bootstrap performs several independent reads in parallel.
+const requestQueues=new WeakMap();
+export function asUser(db,role,user,fn){
+ const previous=requestQueues.get(db)||Promise.resolve();
+ const operation=previous.then(async()=>{
+  const old=(await db.query("SELECT current_setting('request.jwt.claim.sub',true) AS value")).rows[0].value||'';
+  await db.query("SELECT set_config('request.jwt.claim.sub',$1,false)",[user||'']);await db.exec('SET ROLE '+role);
+  try{return await fn()}finally{await db.exec('RESET ROLE');await db.query("SELECT set_config('request.jwt.claim.sub',$1,false)",[old])}
+ });
+ requestQueues.set(db,operation.catch(()=>{}));return operation;
 }
 export async function rpc(db,name,args){
  const names=Object.keys(args),values=names.map(k=>args[k]);

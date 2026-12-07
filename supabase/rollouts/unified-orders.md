@@ -37,9 +37,9 @@ chooses website/Shafa/Instagram, permits no email, and never assigns the admin a
 the buyer's account owner. Manual buyer emails are opt-in, covering confirmation
 and future status emails. Internal Telegram alerts are retained once per public
 checkout and suppressed for manual entry to avoid repeating an external sale.
-The deployed Telegram handler is not replaced by this branch; it receives the
-single parent title/total. Detailed item names in Telegram would require a
-separate change to that deployed handler.
+The Telegram handler reads all parent order_items, with a legacy single-product
+fallback, so grouped public checkouts contain every item in one post. Existing
+claim-based deduplication and webhook-secret authentication are preserved.
 
 Inventory locks are ordered, every line reserves atomically, and failure rolls
 back header/items/reservations/queued events. Retry keys belong to the admin,
@@ -56,15 +56,20 @@ internal functions are not accessible through the public API.
 
 ## Future production rollout (requires separate publication instruction)
 
-1. Back up schema, safe function definitions, order/item/status history and
-   inventory through the existing backup process. Do not export/log webhook
-   trigger arguments; they may contain credentials.
-2. Rehearse the migration in an isolated Supabase project with the current schema
-   and disabled/test notification endpoints. PGlite tests cover SQL behavior but
-   do not replace a hosted PostgREST/Vault/pg_net integration rehearsal.
+1. Capture current Edge Function bundles privately. The migration atomically
+   stores pre-change order/item/history/product data and original function,
+   trigger, policy and grant definitions in an inaccessible, RLS-protected
+   vh_private.unified_orders_rollout_backup table. Never export/log its trigger
+   payloads: they may contain webhook credentials.
+2. Run the actual migration in a rolled-back transaction against the hosted
+   schema, with short lock/statement timeouts and assertions that legacy orders
+   and products remain unchanged. Check anon RLS and non-admin RPC rejection,
+   without inserting orders. Accepted-order/notification paths use isolated
+   PGlite/provider fixtures. After commit, verify PostgREST schema/ACL rejection
+   and unauthenticated Edge Function probes, never real customer messages.
 3. Deploy the updated shared email handler (`resend-email` and its legacy alias
-   where used). It tolerates legacy headers and checks notification opt-out at
-   delivery, including stale queued events.
+   where used), plus `telegram-order-notify`. The email handler tolerates legacy
+   headers and checks notification opt-out at delivery, including queued events.
 4. Apply `20261205134124_unified_orders_and_manual_sales.sql` transactionally. It
    preserves mail webhook disabled/enabled state and existing credentials inside
    PostgreSQL. It aborts if an unexpected existing webhook WHEN clause needs review.

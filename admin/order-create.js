@@ -33,8 +33,8 @@
   el('newOrderItems').innerHTML=(capsule?`<b>Капсула «${esc(capsule.title)}»</b>`:'')+chosen.map(p=>`<div class="order-picked"><span>${esc(p.name)}</span><b>${money(p.price)}</b>${capsule?'':`<button class="btn" type="button" data-remove="${esc(p.id)}" aria-label="Прибрати ${esc(p.name)}">×</button>`}</div>`).join('');
   el('newOrderTotal').textContent=money(total());
  }
- function close(){if(busy)return;modal.classList.add('hidden');returnFocus?.focus()}
- async function open(){returnFocus=document.activeElement;el('newOrderForm').reset();el('newOrderEmail').required=false;chosen=[];capsule=null;lastPayload='';requestId='';el('newOrderFeedback').textContent='';render();modal.classList.remove('hidden')}
+ function close(){if(busy)return;modal.classList.add('hidden');window.VHAdminOverlay?.sync();returnFocus?.focus()}
+ async function open(){returnFocus=document.activeElement;el('newOrderForm').reset();el('newOrderEmail').required=false;chosen=[];capsule=null;lastPayload='';requestId='';el('newOrderFeedback').textContent='';render();modal.classList.remove('hidden');window.VHAdminOverlay?.sync()}
  el('newOrderBtn').addEventListener('click',open);el('newOrderClose').onclick=close;el('newOrderCancel').onclick=close;
  window.closeNewOrder=close;
  el('newOrderSearch').oninput=render;el('newOrderKind').onchange=()=>{chosen=[];capsule=null;render()};

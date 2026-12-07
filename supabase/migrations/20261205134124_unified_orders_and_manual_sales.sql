@@ -1,7 +1,24 @@
--- Test-branch preparation only. Apply to an isolated project before production rollout.
+-- Unified orders: rehearse transactionally before production rollout.
 BEGIN;
+SET LOCAL lock_timeout='3s';
+SET LOCAL statement_timeout='30s';
 CREATE SCHEMA IF NOT EXISTS vh_private;
 REVOKE ALL ON SCHEMA vh_private FROM PUBLIC,anon,authenticated;
+-- Keep rollback material inside PostgreSQL. Webhook definitions can contain
+-- credentials: they are never returned to clients or exported to logs/files.
+CREATE TABLE vh_private.unified_orders_rollout_backup(key text PRIMARY KEY,payload jsonb NOT NULL,captured_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE vh_private.unified_orders_rollout_backup ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON vh_private.unified_orders_rollout_backup FROM PUBLIC,anon,authenticated;
+INSERT INTO vh_private.unified_orders_rollout_backup(key,payload) VALUES
+ ('orders',coalesce((SELECT jsonb_agg(to_jsonb(o)) FROM public.orders o),'[]'::jsonb)),
+ ('order_items',coalesce((SELECT jsonb_agg(to_jsonb(i)) FROM public.order_items i),'[]'::jsonb)),
+ ('order_status_history',coalesce((SELECT jsonb_agg(to_jsonb(h)) FROM public.order_status_history h),'[]'::jsonb)),
+ ('products',coalesce((SELECT jsonb_agg(to_jsonb(p)) FROM public.products p),'[]'::jsonb)),
+ ('triggers',coalesce((SELECT jsonb_agg(jsonb_build_object('name',t.tgname,'enabled',t.tgenabled,'definition',pg_get_triggerdef(t.oid))) FROM pg_trigger t WHERE t.tgrelid='public.orders'::regclass AND NOT t.tgisinternal),'[]'::jsonb)),
+ ('functions',coalesce((SELECT jsonb_agg(jsonb_build_object('name',p.proname,'definition',pg_get_functiondef(p.oid),'acl',p.proacl,'owner',pg_get_userbyid(p.proowner))) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname IN ('vh_create_checkout_order','vh_reserve_product_before_order','vh_sync_inventory_after_order_status','vh_sync_capsule_order_inventory','vh_release_deleted_order_reservations','vh_release_product_before_order_delete')),'[]'::jsonb)),
+ ('policies',coalesce((SELECT jsonb_agg(to_jsonb(p)) FROM pg_policies p WHERE p.schemaname='public' AND p.tablename IN ('orders','order_items')),'[]'::jsonb)),
+ ('grants',coalesce((SELECT jsonb_agg(to_jsonb(g)) FROM information_schema.role_table_grants g WHERE g.table_schema='public' AND g.table_name IN ('orders','order_items')),'[]'::jsonb));
+
 ALTER TABLE public.orders
  ADD COLUMN sales_source text NOT NULL DEFAULT 'website' CHECK(sales_source IN ('website','shafa','instagram')),
  ADD COLUMN customer_notifications boolean NOT NULL DEFAULT true,
@@ -12,6 +29,7 @@ CREATE TABLE vh_private.order_requests(
  order_id uuid NOT NULL -- retained after deletion so a retry cannot recreate a deleted order
 );
 REVOKE ALL ON vh_private.order_requests FROM PUBLIC,anon,authenticated;
+ALTER TABLE vh_private.order_requests ENABLE ROW LEVEL SECURITY;
 
 -- Public checkout writes only through its validated RPC. No guest can read
 -- other guests' orders, including manually entered buyer details.
@@ -170,4 +188,5 @@ DO $$ DECLARE t record; definition text; BEGIN
   IF t.tgenabled='D' THEN EXECUTE format('ALTER TABLE public.orders DISABLE TRIGGER %I',t.tgname); END IF;
  END LOOP;
 END; $$;
+NOTIFY pgrst, 'reload schema';
 COMMIT;

@@ -188,6 +188,7 @@ jobs:
           node tests/brand-mobile.cjs
           node tests/capsule-orders.cjs
           node tests/unified-orders-browser.mjs
+          node tests/unified-orders-telegram.mjs
           node tests/unified-orders-account.cjs
           node tests/home-presentation.cjs
           node tests/home-single-hero.cjs
@@ -231,5 +232,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: admin-mobile-screenshots
-          path: test-results/admin-mobile/
+          path: |
+            test-results/admin-mobile/
+            test-results/admin-products-ux/
+            test-results/unified-orders/
           if-no-files-found: ignore
