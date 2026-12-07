@@ -12,10 +12,15 @@ Failed required startup reads keep a retry screen rather than expose an empty fo
 
 Product search matches all entered tokens, regardless of order, against name,
 brand, full ID, slug, category/subcategory, size, season, color and material.
-Inventory shortcuts show counts for available/reserved/sold products. The missing
-size filter combines with the existing filters; blank/null/whitespace and common
-placeholder strings are missing, while `One Size` remains a valid size. A size
-column, result count and reset action expose the current state.
+The desktop toolbar has one row: search, grouped categories/subcategories, status,
+and an additional-filters disclosure. Size (including a specific saved size),
+measurement presence and season combine independently inside that disclosure.
+Blank/null/whitespace and common size placeholders are missing, while `One Size`
+remains valid. Measurement presence follows the shared legacy/structured renderer
+(including zero and the showLegacy flag). A small disclosure count shows active
+additional filters; reset is inside the panel. There are no duplicate status
+buttons or a separate season control in the toolbar. A size column and result
+count expose current results. Search/filter inputs do not mark products as edited.
 
 Editing is a real link to `?page=productForm&productId=…`. Normal clicks reuse the
 current document; browser context-menu and modifier-click actions retain their

@@ -1,13 +1,17 @@
-/* Product tools stay in the same positions while results change. */
+/* A single desktop toolbar: search, category/subcategory, inventory, extras. */
 .vh-admin-shell #products .products-controlbar {
- grid-template-columns:minmax(240px,2fr) repeat(4,minmax(125px,1fr))!important;
+ grid-template-columns:minmax(200px,1.6fr) minmax(170px,1fr) minmax(150px,.85fr) minmax(210px,1fr)!important;
+ align-items:start!important;
 }
-.product-quick-filters {display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
-.product-quick-filters .btn {display:inline-flex;align-items:center;gap:10px;white-space:normal;min-height:40px}
-.product-quick-filters .btn[aria-pressed=true] {border-color:#c7a16e;background:#322719;color:#efdfc5}
-.product-quick-filters span {color:#c7a16e;font-size:11px}
-.product-filter-reset {display:flex;justify-content:flex-end;padding:0 16px 12px}
-.product-filter-reset .btn {font-size:10px}
+.product-extra-filters {position:relative;min-width:0;z-index:45}
+.product-extra-filters summary {display:flex;align-items:center;gap:8px;list-style:none;cursor:pointer;min-height:46px;white-space:nowrap;font:inherit}
+.product-extra-filters summary::-webkit-details-marker {display:none}
+.product-filter-chevron {margin-left:auto;color:#c7a16e}
+#productExtraFilterCount:not([hidden]) {display:inline-grid;place-items:center;min-width:20px;height:20px;border:1px solid #8f704b;color:#e2c69f;font-size:11px}
+.product-extra-panel {position:absolute;right:0;top:calc(100% + 8px);width:320px;max-width:calc(100vw - 24px);padding:18px;display:grid;gap:10px;background:#18130f;border:1px solid #8f704b;box-shadow:0 16px 36px #0008}
+.product-extra-panel label {font-size:12px;color:#cfb38d}
+.product-extra-panel .input {width:100%;min-width:0}
+.product-extra-panel .btn {margin-top:6px;min-height:44px;white-space:normal}
 .product-edit-link {display:inline-flex;align-items:center;justify-content:center;min-height:36px;white-space:nowrap}
 .product-size-cell.is-missing {color:#d7b37b}
 #productsTable {min-height:260px;overflow-anchor:none}
@@ -15,8 +19,15 @@
 #productsTable .product-cell .pname {white-space:normal}
 body[data-admin-opening-product] .product-edit-link {cursor:progress}
 #loading {text-align:center;padding:24px}
-@media(max-width:1250px){.vh-admin-shell #products .products-controlbar {grid-template-columns:repeat(2,minmax(0,1fr))!important}.vh-admin-shell #products .products-search-wrap {grid-column:1/-1}}
-@media(max-width:600px){.vh-admin-shell #products .products-controlbar {grid-template-columns:minmax(0,1fr)!important}.product-quick-filters .btn {flex:1 1 140px;min-height:44px}.product-filter-reset .btn {min-height:44px}}
-/* Shell grid rules must not override the loading/authentication boundary. */
 .vh-admin-shell #app.hidden,.vh-admin-shell #loading.hidden {display:none!important}
 #products .status.hidden {display:inline-block!important}
+@media(max-width:1000px){
+ .vh-admin-shell #products .products-controlbar {grid-template-columns:repeat(3,minmax(0,1fr))!important}
+ .vh-admin-shell #products .products-search-wrap {grid-column:1/-1!important}
+}
+@media(max-width:600px){
+ .vh-admin-shell #products .products-controlbar {grid-template-columns:repeat(2,minmax(0,1fr))!important}
+ .product-extra-filters {grid-column:1/-1}
+ .product-extra-panel {width:100%}
+ .vh-admin-shell #products .product-extra-filters summary {min-height:46px!important;font-size:16px!important}
+}
